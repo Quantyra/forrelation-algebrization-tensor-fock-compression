@@ -1,5 +1,5 @@
 cff-version: "1.2.0"
-message: "Please cite this informal AI-assisted preprint when using these results (formal_coverage = 0; not Lean-certified or externally peer-reviewed). Ordinary total-language BPP versus BQP, unconditional BQP subseteq dIP, and algebrizing QMA^O not subseteq QCMA^{O~} remain strictly open."
+message: "Please cite this informal AI-assisted preprint when using these results (formal_coverage = 0; not Lean-certified or externally peer-reviewed). Ordinary total-language BPP versus BQP, unconditional BQP subseteq dIP, arbitrary higher-degree algebrization beyond canonical multilinear extensions, and algebrizing QMA^O not subseteq QCMA^{O~} remain strictly open."
 title: "Exact Algebrization Boundaries of Gap-Forrelation and Bosonic Tensor-Fock Rank Compression for Adaptive Quantum Queries"
 authors:
   - family-names: Fredriksen
@@ -23,4 +23,4 @@ preferred-citation:
       orcid: "https://orcid.org/0009-0002-9123-7435"
   year: 2026
   url: "https://github.com/Quantyra/forrelation-algebrization-tensor-fock-compression"
-  notes: "Version 1.0.0. Informal AI-assisted mathematical preprint (formal_coverage = 0) with 100% zero-float executable pure-stdlib Python checks (9 modules, 275 fail-closed assertions, 35,188 inner evaluations, AST and bytecode self-audited across Python 3.14.10 and 3.13.7); not Lean-formalized or externally peer-reviewed; ordinary BPP versus BQP, unconditional BQP subseteq dIP, nonlinear adaptive single-prime BQP^O not subseteq BPP^{O~_q}, general adaptive 3-fold Forrelation, and algebrizing QMA^O not subseteq QCMA^{O~} remain strictly open."
+  notes: "Version 1.0.0. Informal AI-assisted mathematical preprint (formal_coverage = 0; canonical multilinear-extension algebrization) with 100% zero-float executable pure-stdlib Python checks (9 modules, 275 fail-closed assertions, 35,188 inner evaluations, AST and bytecode self-audited across Python 3.14.10 and 3.13.7); not Lean-formalized or externally peer-reviewed; ordinary BPP versus BQP, unconditional BQP subseteq dIP, arbitrary higher-degree algebrization beyond canonical multilinear extensions, nonlinear adaptive single-prime BQP^O not subseteq BPP^{O~_q}, general adaptive 3-fold Forrelation, and algebrizing QMA^O not subseteq QCMA^{O~} remain strictly open."
