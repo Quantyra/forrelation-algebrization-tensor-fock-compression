@@ -73,17 +73,18 @@ PREPRINT_METADATA = {
     "algebrizing_qma_vs_qcma_status": "STRICTLY_OPEN",
 }
 
-ALLOWED_IMPORTS = frozenset((
+ALLOWED_PLAIN_IMPORTS = frozenset((
     "ast",
     "dis",
     "fractions",
     "hashlib",
-    "math",
     "os.path",
     "sys",
     "time",
     "types",
 ))
+
+ALLOWED_FROM_IMPORTS = ALLOWED_PLAIN_IMPORTS | frozenset(("math",))
 
 ALLOWED_MATH_NAMES = frozenset(("gcd", "isqrt"))
 
@@ -955,11 +956,11 @@ def _audit_ast_tree(tree):
                 counts["bad_const"] += 1
         elif isinstance(node, ast.Import):
             for alias in node.names:
-                if alias.name not in ALLOWED_IMPORTS:
+                if alias.name not in ALLOWED_PLAIN_IMPORTS:
                     counts["bad_import"] += 1
         elif isinstance(node, ast.ImportFrom):
             mod_name = node.module or ""
-            if mod_name not in ALLOWED_IMPORTS:
+            if mod_name not in ALLOWED_FROM_IMPORTS:
                 counts["bad_import"] += 1
             elif mod_name == "math":
                 for alias in node.names:
@@ -1078,6 +1079,9 @@ def run_module_0_self_audit():
 
     ctrl_call_src = "x = pow(2, 3)"
     check(_audit_ast_tree(ast.parse(ctrl_call_src))["bad_call"] == 1, "ast_pos_ctrl_pow_call", cat0)
+
+    ctrl_plain_math_src = "import math"
+    check(_audit_ast_tree(ast.parse(ctrl_plain_math_src))["bad_import"] == 1, "ast_pos_ctrl_plain_math_import", cat0)
 
     for leg_op in (
         "BINARY_TRUE_DIVIDE",
@@ -1840,12 +1844,21 @@ def run_module_2_prover_wall_bpp_collapse_avgmax():
             "q3_mean_sq": str(q3_mean_sq_cur),
         }
     check(
-        rad_summary["yes_B3_20"]["z"] == 20
-        and rad_summary["yes_B3_20"]["clip_bias_sq"] != "0"
-        and rad_summary["yes_B3_20"]["q2_bias_sq"] != "0"
-        and Fraction(rad_summary["yes_B3_20"]["q2_mean_sq"]) > Fraction(1, 2)
-        and Fraction(rad_summary["no"]["q2_mean_sq"]) == F0,
-        "thm3_nonzero_clip_and_quant_bias_on_yes_Z20_preserves_yes_vs_no_gap",
+        rad_summary["no"]["z"] == 0
+        and rad_summary["no"]["var"] == "3/4"
+        and rad_summary["no"]["e_x4"] == "11/4"
+        and rad_summary["no"]["e_y4"] == "5/2"
+        and rad_summary["no"]["clip_bias_sq"] == "0"
+        and rad_summary["no"]["q2_bias_sq"] == "0"
+        and rad_summary["no"]["q2_mean_sq"] == "0"
+        and rad_summary["yes_B3_20"]["z"] == 20
+        and rad_summary["yes_B3_20"]["var"] == "49/32"
+        and rad_summary["yes_B3_20"]["e_x4"] == "11/4"
+        and rad_summary["yes_B3_20"]["e_y4"] == "37/16"
+        and rad_summary["yes_B3_20"]["clip_bias_sq"] == "25/131072"
+        and rad_summary["yes_B3_20"]["q2_bias_sq"] == "1225/131072"
+        and rad_summary["yes_B3_20"]["q2_mean_sq"] == "30625/32768",
+        "thm3_exact_rademacher_table_receipts_and_yes_vs_no_gap",
     )
     var_rad = rad_summary["no"]["var"]
     clip_bias_sq = rad_summary["yes_B3_20"]["clip_bias_sq"]
@@ -2060,8 +2073,11 @@ def run_module_3_small_field_crt_and_rs_bound():
         and crt_scaling[4] == (2, 7, 11)
         and crt_scaling[6] == (2, 11, 13)
         and crt_scaling[8] == (3, 11, 17)
-        and crt_scaling[120][0] <= 18
-        and crt_scaling[120][2] <= 240,
+        and crt_scaling[10] == (3, 13, 19)
+        and crt_scaling[20] == (5, 23, 41)
+        and crt_scaling[40] == (8, 43, 73)
+        and crt_scaling[80] == (12, 83, 139)
+        and crt_scaling[120] == (17, 127, 211),
         "thm3_crt_linear_prime_ceiling_le_3n_all_n_3_to_120",
     )
 
@@ -2686,14 +2702,19 @@ def run_module_4_three_and_four_fold_forrelation():
 
         want_mass = Fraction(1, M_s)
         all_pref_zero_var = True
-        for y_L in range(M_s):
-            alive_bit = (y_L >> (m_s - 1)) & 1
-            z_al = _exact_slice_Z_samples(f_sub, n_s, (y_L << 1) | alive_bit, m_s + 1)
-            z_dd = _exact_slice_Z_samples(f_sub, n_s, (y_L << 1) | (1 - alive_bit), m_s + 1)
-            if set(z_al) != {want_mass} or set(z_dd) != {F0}:
-                all_pref_zero_var = False
+        for j_d in range(m_s + 1, n_s + 1):
+            d_j = j_d - m_s
+            for y_L in range(M_s):
+                alive_r = y_L >> (m_s - d_j)
+                z_al = _exact_slice_Z_samples(f_sub, n_s, (y_L << d_j) | alive_r, j_d)
+                z_dd = _exact_slice_Z_samples(f_sub, n_s, (y_L << d_j) | (alive_r ^ 1), j_d)
+                if set(z_al) != {want_mass} or set(z_dd) != {F0}:
+                    all_pref_zero_var = False
+                    break
+            if not all_pref_zero_var:
                 break
-        record_inner_witness(M_s)
+        record_inner_witness(m_s * M_s)
+        want_gen_moments = ("1/8", "3/16") if n_s == 4 else ("1/16", "43/1024")
         check(
             len(supp_sub) == M_s
             and (1 not in supp_set)
@@ -2707,10 +2728,58 @@ def run_module_4_three_and_four_fold_forrelation():
             and x_case_moments["yes"] == ("1", "1")
             and x_case_moments["out_char"] == ("0", "0")
             and x_case_moments["bal_no"] == ("0", "1")
+            and x_case_moments["gen"] == want_gen_moments
             and all_pref_zero_var,
-            f"thm6_subspace_semispiked_n{n_s}_general_var_and_X_all_4_cases",
+            f"thm6_subspace_semispiked_n{n_s}_general_var_all_depths_and_X_all_4_cases",
         )
         sub_semispiked[n_s] = (int(var_sub), str(want_mass), x_case_moments)
+
+    # Non-identity invertible matrix A in GL_m(F_2) across all depths j in (m, 2m] at n in {4, 8}
+    non_id_sub_ok = True
+    for r_s in (1, 2):
+        n_s = 4 * r_s
+        m_s = 2 * r_s
+        N_s = 1 << n_s
+        M_s = 1 << m_s
+        bent_m = make_canonical_bent_pm1(m_s)
+        lsb_mask = 0b01 if r_s == 1 else 0b0101
+        msb_mask = 0b10 if r_s == 1 else 0b1010
+        f_sub_A = tuple(
+            bent_m[(x >> m_s) ^ ((x & (M_s - 1)) ^ (((x & (M_s - 1)) & msb_mask) >> 1))]
+            for x in range(N_s)
+        )
+        w_sub_A = walsh_hadamard_int(f_sub_A)
+        supp_A = [y for y in range(N_s) if w_sub_A[y] != 0]
+        exp_supp_A = sorted((y_L << m_s) | (y_L ^ ((y_L & lsb_mask) << 1)) for y_L in range(M_s))
+        if supp_A != exp_supp_A:
+            non_id_sub_ok = False
+        want_mass_A = Fraction(1, M_s)
+        for j_d in range(m_s + 1, n_s + 1):
+            d_j = j_d - m_s
+            for y_L in range(M_s):
+                Ay_L = y_L ^ ((y_L & lsb_mask) << 1)
+                alive_r = Ay_L >> (m_s - d_j)
+                z_al = _exact_slice_Z_samples(f_sub_A, n_s, (y_L << d_j) | alive_r, j_d)
+                z_dd = _exact_slice_Z_samples(f_sub_A, n_s, (y_L << d_j) | (alive_r ^ 1), j_d)
+                if set(z_al) != {want_mass_A} or set(z_dd) != {F0}:
+                    non_id_sub_ok = False
+                    break
+            if not non_id_sub_ok:
+                break
+        g_A = make_deterministic_pm1(n_s, 1850 + n_s)
+        h_A = make_deterministic_pm1(n_s, 1860 + n_s)
+        w_hA = walsh_hadamard_int(h_A)
+        phi_A = Fraction(sum(w_sub_A[y] * g_A[y] * w_hA[y] for y in range(N_s)), N_s * N_s)
+        mass_A = Fraction(sum(w_hA[y] * w_hA[y] for y in supp_A), N_s * N_s)
+        x_vals_A = [Fraction(g_A[y] * w_hA[y], w_sub_A[y]) for y in supp_A]
+        if not (
+            fdiv(sum(x_vals_A, F0), M_s) == phi_A
+            and fdiv(sum((v * v for v in x_vals_A), F0), M_s) == mass_A
+            and mass_A <= F1
+        ):
+            non_id_sub_ok = False
+        record_inner_witness(m_s * M_s)
+    check(non_id_sub_ok, "thm6_subspace_semispiked_non_identity_A_all_depths_n4_n8")
 
     # Theorem 7: Maiorana-McFarland fixed-prefix independent-uniform-suffix obstruction
     mm_summary = {}
@@ -3391,7 +3460,7 @@ def run_module_6_spectral_forrelation_sumcheck_and_inversion():
         and tr6_inv_yes[0] == tr6_inv_no[0]
         and tr6_inv_no[1] > tr6_inv_yes[1]
         and tr6_inv_yes[2] > tr6_inv_no[2],
-        "thm13_n6_restricted_16x16_k2_schatten_inversion_NO_2_gt_YES_7_4",
+        "aux_n6_restricted_16x16_k2_schatten_inversion_1_vs_1_2_NO_2_gt_YES_7_4",
     )
 
     coset_occ_verified = {}
@@ -3881,7 +3950,7 @@ def run_module_7_audited_ensembles_and_qcma_conditioning():
     gap_n4_q = abs(p_yes_n4_q - p_no_n4_q)
     yes_joint_n4 = Fraction(sum(1 for V in subs_n4 if (d4_q in V and d4_q in subs_n4_perp[V])), 35)
     no_joint_n4 = fpow(Fraction(sum(1 for V in subs_n4 if d4_q in V), 35), 2)
-    overlap_n4 = Fraction(sum(1 for V in subs_n4 for W in subs_n4 if W == V), 35 * 35)
+    overlap_n4 = Fraction(sum(1 for V in subs_n4 for W in subs_n4 if W == subs_n4_perp[V]), 35 * 35)
     record_inner_witness(35 * 16)
     check(
         id_n4_ok
@@ -4223,7 +4292,51 @@ def _verify_coordinated_3copy_private_coin_game():
                                 best_a1_vec = ev_c2_vec
                 v_coord += p_c1_vec * best_a1_vec
     v_indep = 3 * s_opt * s_opt * (F1 - s_opt) + s_opt * s_opt * s_opt
-    return (s_opt, v_coord, v_indep)
+
+    # Independent non-circular brute-force check over all 5^3 = 125 joint tapes
+    # (zero posterior-factorization assumption: direct maximization over all
+    # deterministic coordinated strategies a1_vec(c1_vec), a2_vec(c1_vec, c2_vec)).
+    c1_buckets = {}
+    for om0 in range(5):
+        for om1 in range(5):
+            for om2 in range(5):
+                key1 = (_c1(om0), _c1(om1), _c1(om2))
+                c1_buckets.setdefault(key1, []).append((om0, om1, om2))
+    brute_wins = 0
+    for key1 in sorted(c1_buckets):
+        tapes1 = c1_buckets[key1]
+        best_w1 = 0
+        for a1_0 in (0, 1):
+            for a1_1 in (0, 1):
+                for a1_2 in (0, 1):
+                    c2_buckets = {}
+                    for om0, om1, om2 in tapes1:
+                        key2 = (_c2(om0, a1_0), _c2(om1, a1_1), _c2(om2, a1_2))
+                        c2_buckets.setdefault(key2, []).append((om0, om1, om2))
+                    w_a1 = 0
+                    for key2 in sorted(c2_buckets):
+                        tapes2 = c2_buckets[key2]
+                        best_w2 = 0
+                        for a2_0 in (0, 1):
+                            for a2_1 in (0, 1):
+                                for a2_2 in (0, 1):
+                                    cnt = 0
+                                    for om0, om1, om2 in tapes2:
+                                        if (
+                                            _acc(om0, a1_0, a2_0)
+                                            + _acc(om1, a1_1, a2_1)
+                                            + _acc(om2, a1_2, a2_2)
+                                        ) >= 2:
+                                            cnt += 1
+                                    if cnt > best_w2:
+                                        best_w2 = cnt
+                        w_a1 += best_w2
+                    if w_a1 > best_w1:
+                        best_w1 = w_a1
+        brute_wins += best_w1
+    record_inner_witness(125)
+    v_brute = Fraction(brute_wins, 125)
+    return (s_opt, v_coord, v_indep, v_brute)
 
 
 def run_module_8_interactive_proof_collapse_and_lattice():
@@ -4456,13 +4569,14 @@ def run_module_8_interactive_proof_collapse_and_lattice():
         "thm15_exact_parallel_rep_R27_restores_13_24_vs_11_24_to_2_3_vs_1_3",
     )
 
-    s_game, v_coord_3, v_indep_3 = _verify_coordinated_3copy_private_coin_game()
+    s_game, v_coord_3, v_indep_3, v_brute_3 = _verify_coordinated_3copy_private_coin_game()
     check(
         s_game == Fraction(2, 5)
         and v_coord_3 == v_indep_3
-        and v_coord_3 == Fraction(44, 125)
-        and v_coord_3 < s_game,
-        "lem2_coordinated_3copy_private_coin_dp_equals_indep_binomial_44_125",
+        and v_brute_3 == v_indep_3
+        and v_brute_3 == Fraction(44, 125)
+        and v_brute_3 < s_game,
+        "lem2_coordinated_3copy_private_coin_dp_and_125tape_bruteforce_44_125",
     )
 
     records.append(
