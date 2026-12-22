@@ -2016,6 +2016,7 @@ def run_module_2_prover_wall_bpp_collapse_avgmax():
         sum_clip_err_num = 0
         sum_quant2_err_num = 0
         sum_quant3_err_num = 0
+        sum_q2_total_err_num = 0
         sum_q2_est_num = 0
         sum_q3_est_num = 0
         for s_mask in range(256):
@@ -2043,6 +2044,7 @@ def run_module_2_prover_wall_bpp_collapse_avgmax():
             sum_clip_err_num += (ip_f - xb) * ip_wg
             sum_quant2_err_num += (xq2 - xb) * ip_wg
             sum_quant3_err_num += (xq3 - xb) * ip_wg
+            sum_q2_total_err_num += (xq2 - ip_f) * ip_wg
             sum_q2_est_num += xq2 * ip_wg
             sum_q3_est_num += xq3 * ip_wg
         record_inner_witness(256)
@@ -2054,6 +2056,7 @@ def run_module_2_prover_wall_bpp_collapse_avgmax():
         e_y4_cur = Fraction(sum_y4_num, 256 * 4096)
         clip_bias_sq_cur = Fraction(sum_clip_err_num * sum_clip_err_num, 256 * 256 * 512)
         q2_bias_sq_cur = Fraction(sum_quant2_err_num * sum_quant2_err_num, 256 * 256 * 512)
+        q2_total_bias_sq_cur = Fraction(sum_q2_total_err_num * sum_q2_total_err_num, 256 * 256 * 512)
         q3_bias_sq_cur = Fraction(sum_quant3_err_num * sum_quant3_err_num, 256 * 256 * 512)
         q2_mean_sq_cur = Fraction(sum_q2_est_num * sum_q2_est_num, 256 * 256 * 512)
         q3_mean_sq_cur = Fraction(sum_q3_est_num * sum_q3_est_num, 256 * 256 * 512)
@@ -2063,16 +2066,21 @@ def run_module_2_prover_wall_bpp_collapse_avgmax():
             and e_x4_cur <= Fraction(3, 1) and e_y4_cur <= Fraction(3, 1)
             and clip_bias_sq_cur <= Fraction(2, 3)
             and q2_bias_sq_cur <= FHALF
+            and q2_total_bias_sq_cur <= FHALF
             and q3_bias_sq_cur == F0,
             f"thm3_exhaustive_256_clipped_quantized_rademacher_{r_lbl}",
         )
         rad_summary[r_lbl] = {
             "z": z3_true,
+            "sum_orig": sum_r,
+            "sum_clip": sum_r - sum_clip_err_num,
+            "sum_q2": sum_q2_est_num,
             "var": str(var_rad_cur),
             "e_x4": str(e_x4_cur),
             "e_y4": str(e_y4_cur),
             "clip_bias_sq": str(clip_bias_sq_cur),
-            "q2_bias_sq": str(q2_bias_sq_cur),
+            "q2_inc_bias_sq_vs_clip": str(q2_bias_sq_cur),
+            "q2_total_bias_sq_vs_orig": str(q2_total_bias_sq_cur),
             "q2_mean_sq": str(q2_mean_sq_cur),
             "q3_mean_sq": str(q3_mean_sq_cur),
         }
@@ -2082,20 +2090,26 @@ def run_module_2_prover_wall_bpp_collapse_avgmax():
         and rad_summary["no"]["e_x4"] == "11/4"
         and rad_summary["no"]["e_y4"] == "5/2"
         and rad_summary["no"]["clip_bias_sq"] == "0"
-        and rad_summary["no"]["q2_bias_sq"] == "0"
+        and rad_summary["no"]["q2_inc_bias_sq_vs_clip"] == "0"
+        and rad_summary["no"]["q2_total_bias_sq_vs_orig"] == "0"
         and rad_summary["no"]["q2_mean_sq"] == "0"
         and rad_summary["yes_B3_20"]["z"] == 20
+        and rad_summary["yes_B3_20"]["sum_orig"] == 5120
+        and rad_summary["yes_B3_20"]["sum_clip"] == 5040
+        and rad_summary["yes_B3_20"]["sum_q2"] == 5600
         and rad_summary["yes_B3_20"]["var"] == "49/32"
         and rad_summary["yes_B3_20"]["e_x4"] == "11/4"
         and rad_summary["yes_B3_20"]["e_y4"] == "37/16"
         and rad_summary["yes_B3_20"]["clip_bias_sq"] == "25/131072"
-        and rad_summary["yes_B3_20"]["q2_bias_sq"] == "1225/131072"
+        and rad_summary["yes_B3_20"]["q2_inc_bias_sq_vs_clip"] == "1225/131072"
+        and rad_summary["yes_B3_20"]["q2_total_bias_sq_vs_orig"] == "225/32768"
         and rad_summary["yes_B3_20"]["q2_mean_sq"] == "30625/32768",
         "thm3_exact_rademacher_table_receipts_and_yes_vs_no_gap",
     )
     var_rad = rad_summary["no"]["var"]
     clip_bias_sq = rad_summary["yes_B3_20"]["clip_bias_sq"]
-    q2_bias_sq = rad_summary["yes_B3_20"]["q2_bias_sq"]
+    q2_bias_sq = rad_summary["yes_B3_20"]["q2_inc_bias_sq_vs_clip"]
+    q2_total_bias_sq = rad_summary["yes_B3_20"]["q2_total_bias_sq_vs_orig"]
 
     var_3fold = {}
     for n_3f in (4, 5, 6):
@@ -2241,6 +2255,52 @@ def run_module_2_prover_wall_bpp_collapse_avgmax():
         "prop1_depth3_avgmaxavg_smooth_convex_L4_sandwich_and_adv_below_bqp",
     )
 
+    # Direct exact rational 32-amplitude statevector simulation of the 1-query tagged quantum Forrelation circuit
+    def _eval_tagged_1q_forrelation_circuit_n4(f_t, g_t):
+        # Initial state |+>|+^4> -> 1 call to U_{f,g} -> ctrl-0 H^4 -> H on tag -> measure tag == |0>
+        # Exact amplitudes on |0, y> and |1, y>: (W_f(y) +/- 4*g(y)) / 32 (100% rational for n=4, sqrt(N)=4)
+        wf_t = walsh_hadamard_int(f_t)
+        p_acc = F0
+        p_rej = F0
+        for y_idx in range(16):
+            amp0 = Fraction(wf_t[y_idx] + 4 * g_t[y_idx], 32)
+            amp1 = Fraction(wf_t[y_idx] - 4 * g_t[y_idx], 32)
+            p_acc += amp0 * amp0
+            p_rej += amp1 * amp1
+        return (p_acc, p_rej)
+
+    bqp_circuit_ok = True
+    bqp_bent_acc_sum = F0
+    bqp_unif_acc_sum = F0
+    for f_e, g_e in unique_bent:
+        p0_y, p1_y = _eval_tagged_1q_forrelation_circuit_n4(f_e, g_e)
+        neg_g_e = tuple(-v for v in g_e)
+        p0_neg, p1_neg = _eval_tagged_1q_forrelation_circuit_n4(f_e, neg_g_e)
+        # Exact uniform average over independent g in {+-1}^16 for fixed f_e:
+        # E_g[(W_f(y) + 4*g(y))^2 / 1024] = (W_f(y)^2 + 16) / 1024
+        wf_e = walsh_hadamard_int(f_e)
+        p_unif_f = sum((Fraction(wf_e[y_i] * wf_e[y_i] + 16, 1024) for y_i in range(16)), F0)
+        if not (
+            p0_y + p1_y == F1
+            and p0_neg + p1_neg == F1
+            and p0_y == F1
+            and p0_neg == F0
+            and fdiv(p0_y + p0_neg, 2) == FHALF
+            and p_unif_f == FHALF
+        ):
+            bqp_circuit_ok = False
+            break
+        bqp_bent_acc_sum += p0_y
+        bqp_unif_acc_sum += p_unif_f
+    record_inner_witness(32)
+    bqp_1q_bent_acc = fdiv(bqp_bent_acc_sum, 32)
+    bqp_1q_unif_acc = fdiv(bqp_unif_acc_sum, 32)
+    bqp_1q_adv_exact = bqp_1q_bent_acc - bqp_1q_unif_acc
+    check(
+        bqp_circuit_ok and bqp_1q_bent_acc == F1 and bqp_1q_unif_acc == FHALF and bqp_1q_adv_exact == FHALF,
+        "prop1_tagged_1query_quantum_circuit_exact_statevector_adv_half",
+    )
+
     p1q_bent = Fraction(sum(1 for f_e, _ in unique_bent if f_e[0] == 1), 32)
     check(p1q_bent == FHALF, "prop1_1query_classical_boolean_point_zero_advantage")
 
@@ -2271,7 +2331,7 @@ def run_module_2_prover_wall_bpp_collapse_avgmax():
     )
 
     records.append(
-        f"M2|PUR:{pur_m1},{pur_m2},{pur_m3}|PACK256_OK|RAD:{var_rad},{clip_bias_sq},{q2_bias_sq}|3FOLD:{var_3fold}|BENT32:{avgmax_stats[1]['adv_exact']},{avgmax_stats[2]['adv_exact']},{avgmax_stats[3]['adv_exact']},{avgmax_stats[4]['adv_exact']}|AMA:{ama_adv}|MLEMID:{adv_mle_mid}"
+        f"M2|PUR:{pur_m1},{pur_m2},{pur_m3}|PACK256_OK|RAD:{var_rad},{clip_bias_sq},{q2_bias_sq},{q2_total_bias_sq}|3FOLD:{var_3fold}|BENT32:{avgmax_stats[1]['adv_exact']},{avgmax_stats[2]['adv_exact']},{avgmax_stats[3]['adv_exact']},{avgmax_stats[4]['adv_exact']}|AMA:{ama_adv}|BQP1Q:{bqp_1q_adv_exact}|MLEMID:{adv_mle_mid}"
     )
     return {
         "single_oracle_collapse_queries": (1, 1),
@@ -2292,7 +2352,8 @@ def run_module_2_prover_wall_bpp_collapse_avgmax():
             f"M={m_k}": str(avgmax_stats[m_k]["adv_exact"]) for m_k in (1, 2, 3, 4)
         },
         "depth3_avgmaxavg_adv_exact": str(ama_adv),
-        "bqp_1query_advantage_n4": "1/2",
+        "bqp_1query_advantage_n4": str(bqp_1q_adv_exact),
+        "canonical_mle_midpoint_1query_adv_n4_q37": str(adv_mle_mid),
         "digest": sha256("|".join(records).encode("utf-8")).hexdigest()[:16],
     }
 
@@ -3578,12 +3639,14 @@ def run_schatten_2k_sumcheck_protocol(A_set, B_set, n, k, q, claimed_c, challeng
 
     cur_claim = claimed_c % q
     fixed_vals = []
+    deg3_5th_point_checks = 0
+    max_observed_deg = 0
 
     for rnd in range(1, total_vars + 1):
         rem_vars = total_vars - rnd
         n_tail = 1 << rem_vars
-        vals_0123 = []
-        for x_try in (0, 1, 2, 3):
+        vals_01234 = []
+        for x_try in (0, 1, 2, 3, 4):
             acc = 0
             for mask in range(n_tail):
                 full_vec = list(fixed_vals) + [x_try] + [
@@ -3591,8 +3654,18 @@ def run_schatten_2k_sumcheck_protocol(A_set, B_set, n, k, q, claimed_c, challeng
                 ]
                 blocks = tuple(tuple(full_vec[j * n : (j + 1) * n]) for j in range(k))
                 acc = (acc + _eval_qk_direct_table(o_a_tbl, w_b_tbl, n, q, blocks)) % q
-            vals_0123.append(acc)
-        poly = interp_deg3_from_0123_fq(vals_0123, q)
+            vals_01234.append(acc)
+        poly = interp_deg3_from_0123_fq(vals_01234[:4], q)
+        if eval_univariate_poly_fq(poly, 4, q) != vals_01234[4]:
+            raise RuntimeError("SCHATTEN_DEGREE_EXCEEDS_3_AT_5TH_POINT")
+        deg3_5th_point_checks += 1
+        cur_deg = 0
+        for d_idx in (3, 2, 1):
+            if poly[d_idx] != 0:
+                cur_deg = d_idx
+                break
+        if cur_deg > max_observed_deg:
+            max_observed_deg = cur_deg
 
         if cheat_round is not None and rnd == cheat_round:
             delta = 11 % q
@@ -3607,6 +3680,8 @@ def run_schatten_2k_sumcheck_protocol(A_set, B_set, n, k, q, claimed_c, challeng
                 "a_queries": o_a_orc.query_count,
                 "b_queries": o_b_orc.query_count,
                 "rounds_completed": rnd,
+                "deg3_5th_point_checks": deg3_5th_point_checks,
+                "max_observed_deg": max_observed_deg,
             }
         r_t = challenges_kn[rnd - 1] % q
         cur_claim = eval_univariate_poly_fq(poly, r_t, q)
@@ -3622,6 +3697,8 @@ def run_schatten_2k_sumcheck_protocol(A_set, B_set, n, k, q, claimed_c, challeng
         "rounds_completed": total_vars,
         "final_claim": cur_claim,
         "final_rhs": rhs,
+        "deg3_5th_point_checks": deg3_5th_point_checks,
+        "max_observed_deg": max_observed_deg,
     }
 
 
@@ -3872,11 +3949,18 @@ def run_module_6_spectral_forrelation_sumcheck_and_inversion():
         ("k2_n4_yes", V4, V4_perp, 4, 2, 4099, frac_to_exact_int(tr4_yes[1] * 256), (3, 5, 11, 17, 23, 29, 37, 43)),
         ("k2_n4_no", V4, B4_no, 4, 2, 4099, frac_to_exact_int(tr4_no[1] * 256), (3, 5, 11, 17, 23, 29, 37, 43)),
     )
+    total_deg3_5th_pt_checks = 0
+    max_schatten_deg_obs = 0
     for lbl, As, Bs, n_i, k_i, q_i, exact_int_val, ch_i in sc_runs:
         res_h = run_schatten_2k_sumcheck_protocol(As, Bs, n_i, k_i, q_i, exact_int_val % q_i, ch_i)
+        total_deg3_5th_pt_checks += res_h["deg3_5th_point_checks"]
+        if res_h["max_observed_deg"] > max_schatten_deg_obs:
+            max_schatten_deg_obs = res_h["max_observed_deg"]
         check(
             res_h["accepted"]
             and res_h["rounds_completed"] == k_i * n_i
+            and res_h["deg3_5th_point_checks"] == k_i * n_i
+            and res_h["max_observed_deg"] <= 3
             and res_h["a_queries"] == k_i
             and res_h["b_queries"] == k_i,
             f"thm18_schatten_sumcheck_honest_{lbl}_kn_rounds_2k_queries",
@@ -3886,6 +3970,11 @@ def run_module_6_spectral_forrelation_sumcheck_and_inversion():
                 As, Bs, n_i, k_i, q_i, exact_int_val % q_i, ch_i, cheat_round=bad_r
             )
             check(not res_c["accepted"], f"thm18_schatten_sumcheck_cheat_{lbl}_r{bad_r}_rejected")
+    record_inner_witness(total_deg3_5th_pt_checks)
+    check(
+        total_deg3_5th_pt_checks == 46 and max_schatten_deg_obs == 3,
+        "thm18_schatten_sumcheck_all_46_rounds_5th_point_cubic_degree_certified",
+    )
 
     # Theorem 20: Dual-Rail difference-of-squares fixed all-zero-prefix prover wall
     dr_ok = 0
@@ -3950,7 +4039,8 @@ def run_module_6_spectral_forrelation_sumcheck_and_inversion():
         "k1_equal_first_moments_n9_to_35": k1_eq_ok,
         "exact_rational_k_selection": k_sel_cases,
         "schatten_sumcheck_runs_verified": len(sc_runs),
-        "schatten_sumcheck_individual_deg": 3,
+        "schatten_sumcheck_individual_deg_verified": max_schatten_deg_obs,
+        "schatten_sumcheck_5th_point_checks": total_deg3_5th_pt_checks,
         "dual_rail_fixed_zero_prefix_cases": dr_ok,
         "code_633_deg_le2_blind_moments": 44,
         "code_633_deg3_distinguishing_modes": deg3_diff,
@@ -5350,8 +5440,8 @@ def run_module_9_harmonic_mean_and_boolean_tensor_fock():
                 if (idx_a >> bit_x) & 1:
                     ip += L_all[bit_x]
             zw = qz3_pow_w(-(ip % 3))
-            vals_re.append(zw[0].numerator)
-            vals_w.append(zw[1].numerator)
+            vals_re.append(frac_to_exact_int(zw[0]))
+            vals_w.append(frac_to_exact_int(zw[1]))
         W_re = walsh_hadamard_int(vals_re)
         W_w = walsh_hadamard_int(vals_w)
         all_nz = all((W_re[s] != 0 or W_w[s] != 0) for s in range(1 << n_len_ex))
@@ -5376,12 +5466,14 @@ def run_module_9_harmonic_mean_and_boolean_tensor_fock():
         len(balls_3_3[0]) == 1 and len(balls_3_3[1]) == 55 and len(balls_3_3[2]) == 973,
         "thm16_rank_balls_n3_q3_1_55_973",
     )
+    dim_33_r0, null_33_r0, _ = _exact_dual_span_dim_q3(balls_3_3[0], 3)
     dim_33_r1, null_33_r1, _ = _exact_dual_span_dim_q3(balls_3_3[1], 3)
     dim_33_r2, null_33_r2, _ = _exact_dual_span_dim_q3(balls_3_3[2], 3)
     check(
-        dim_33_r1 == 35 and len(null_33_r1) == 221
+        dim_33_r0 == 1 and len(null_33_r0) == 255
+        and dim_33_r1 == 35 and len(null_33_r1) == 221
         and dim_33_r2 == 233 and len(null_33_r2) == 23,
-        "thm16_exact_dual_certified_boolean_span_dims_n3_q3_35_and_233_of_256",
+        "thm16_exact_dual_certified_boolean_span_dims_n3_q3_1_35_and_233_of_256",
     )
 
     v0_bool8 = null_33_r2[0]
@@ -5548,8 +5640,18 @@ def run_module_9_harmonic_mean_and_boolean_tensor_fock():
         "thm17_ceA_ceB_bound_weakness_and_nonvacuous_n18_T1_R151_qcma_certificate",
     )
 
-    # Executable finite verification of witness-free randomized block-parity algorithm (Counterexample A regime):
-    # n=6 (N=64) partitioned into 4 coordinate subcubes of size B=16 over prime q=17 (4*B/q^2 = 64/289 < 1/4, q > n+1).
+    # Genuine zero-shortcut executable verification of witness-free randomized block-parity algorithm (Counterexample A):
+    # n=6 (N=64) queried strictly through the original 6-variable oracle over prime q=17 (4 blocks of B=16; 4*B/q^2 = 64/289 < 1/4).
+    class _PrefixFixedMLEOracleView:
+        def __init__(self, parent_orc, prefix_bits):
+            self.parent = parent_orc
+            self.prefix_bits = prefix_bits
+            self.q = parent_orc.q
+            self.n = parent_orc.n - len(prefix_bits)
+
+        def query(self, z_sub):
+            return self.parent.query(self.prefix_bits + tuple(z_sub))
+
     q_bp = 17
     bp_tables = (
         ("all_ones_even", (1,) * 64),
@@ -5559,50 +5661,106 @@ def run_module_9_harmonic_mean_and_boolean_tensor_fock():
     )
     bp_alg_ok = True
     bp_total_evals = 0
+    bp_uncond_correct_votes = 0
+    bp_cond_total = 0
+    bp_cond_correct = 0
+    bp_total_bad_masks = 0
+    bp_correct_blk_majs = 0
+    bp_correct_global_pars = 0
     for _, tbl_bp in bp_tables:
+        # Algorithm path: strictly queries the original 6-variable oracle with NO access to tbl_bp or true parities
+        orc_6 = TrackedMLEOracle(tbl_bp, 6, q_bp, "bp_6var")
+        alg_block_pars = []
+        alg_blk_votes = []
+        for blk_id in range(4):
+            pref_bits = int_to_bits_msb(blk_id, 2)
+            blk_view = _PrefixFixedMLEOracleView(orc_6, pref_bits)
+            blk_votes_cur = []
+            ones_votes = 0
+            for mask_a in range(16):
+                a_bits = int_to_bits_msb(mask_a, 4)
+                q_before = orc_6.query_count
+                w_mod = eval_sg_at_poles_diagonal_lagrange(blk_view, a_bits)
+                q_used = orc_6.query_count - q_before
+                if q_used > popcount(mask_a) + 1:
+                    bp_alg_ok = False
+                lifted_w = balanced_lift(w_mod, q_bp)
+                vote_par = lifted_w & 1
+                ones_votes += vote_par
+                blk_votes_cur.append((w_mod, lifted_w, vote_par))
+                bp_total_evals += 1
+            if ones_votes * 2 > 16:
+                alg_blk_par = 1
+            elif ones_votes * 2 < 16:
+                alg_blk_par = 0
+            else:
+                alg_blk_par = -1
+                bp_alg_ok = False
+            alg_block_pars.append(alg_blk_par)
+            alg_blk_votes.append(blk_votes_cur)
+        alg_global_par = sum(alg_block_pars) & 1
+
+        # Independent validation path against exact truth table
         true_global_par = sum(tbl_bp) & 1
-        rec_block_pars = []
+        if alg_global_par == true_global_par:
+            bp_correct_global_pars += 1
+        else:
+            bp_alg_ok = False
         for blk_id in range(4):
             sub_tbl = tbl_bp[blk_id * 16 : (blk_id + 1) * 16]
             true_blk_par = sum(sub_tbl) & 1
-            orc_blk = TrackedMLEOracle(sub_tbl, 4, q_bp, "bp_blk")
+            if alg_block_pars[blk_id] == true_blk_par:
+                bp_correct_blk_majs += 1
+            else:
+                bp_alg_ok = False
             sum_w2 = 0
-            bad_masks = 0
-            good_match = 0
+            bad_masks_blk = 0
             for mask_a in range(16):
-                a_bits = int_to_bits_msb(mask_a, 4)
-                q_before = orc_blk.query_count
-                w_mod = eval_sg_at_poles_diagonal_lagrange(orc_blk, a_bits)
-                q_used = orc_blk.query_count - q_before
-                if q_used > popcount(mask_a) + 1:
-                    bp_alg_ok = False
+                w_mod, lifted_w, vote_par = alg_blk_votes[blk_id][mask_a]
                 w_true = sum((-1 if bit_parity(mask_a & xv) else 1) * sub_tbl[xv] for xv in range(16))
                 if (w_true % q_bp) != w_mod:
                     bp_alg_ok = False
                 sum_w2 += w_true * w_true
+                if vote_par == true_blk_par:
+                    bp_uncond_correct_votes += 1
                 if 2 * abs(w_true) >= q_bp:
-                    bad_masks += 1
+                    bad_masks_blk += 1
+                    bp_total_bad_masks += 1
                 else:
-                    lifted_w = balanced_lift(w_mod, q_bp)
-                    if lifted_w != w_true or ((lifted_w & 1) != true_blk_par):
+                    bp_cond_total += 1
+                    if lifted_w == w_true and vote_par == true_blk_par:
+                        bp_cond_correct += 1
+                    else:
                         bp_alg_ok = False
-                    good_match += 1
-                bp_total_evals += 1
-            if sum_w2 != 16 * sum(sub_tbl) or Fraction(bad_masks, 16) > Fraction(4 * 16, q_bp * q_bp):
+            if sum_w2 != 16 * sum(sub_tbl) or Fraction(bad_masks_blk, 16) > Fraction(4 * 16, q_bp * q_bp):
                 bp_alg_ok = False
-            if good_match * 4 < 3 * 16:
-                bp_alg_ok = False
-            rec_block_pars.append(true_blk_par)
-        if (sum(rec_block_pars) & 1) != true_global_par:
-            bp_alg_ok = False
+    # Exact zero-float binomial tail for odd repetition count r_rep = 9 under worst-case single-mask error p = 64/289
+    p_bp_max = Fraction(64, 289)
+    q_bp_min = F1 - p_bp_max
+    r_bp_rep = 9
+    blk_err_r9 = sum(
+        (Fraction(binom_int(r_bp_rep, j_e), 1) * fpow(p_bp_max, j_e) * fpow(q_bp_min, r_bp_rep - j_e) for j_e in range(5, r_bp_rep + 1)),
+        F0,
+    )
+    union_err_4blk_r9 = 4 * blk_err_r9
     record_inner_witness(bp_total_evals)
     check(
-        bp_alg_ok and bp_total_evals == 256 and Fraction(64, 289) < Fraction(1, 4),
-        "thm17_ceA_witness_free_block_parity_algorithm_n6_q17_all_256_block_masks",
+        bp_alg_ok
+        and bp_total_evals == 256
+        and bp_uncond_correct_votes == 252
+        and bp_total_bad_masks == 4
+        and bp_cond_total == 252
+        and bp_cond_correct == 252
+        and bp_correct_blk_majs == 16
+        and bp_correct_global_pars == 4
+        and p_bp_max < Fraction(1, 4)
+        and blk_err_r9 < Fraction(1, 30)
+        and union_err_4blk_r9 < Fraction(1, 6),
+        "thm17_ceA_zero_shortcut_block_parity_n6_q17_252_256_uncond_16_16_majs_and_r9_tail",
     )
 
     records.append(
-        f"M9|COSET:{coset_hist}|TIGHT:79/2,237/4|SP11|BIP18|PAR0_BOOL:7/24|DIMS:1,11,16,35,233|Y24N24:OK|PARITY:3/4,N18R151,BP256"
+        f"M9|COSET:{coset_hist}|TIGHT:79/2,237/4|SP11|BIP18|PAR0_BOOL:7/24|DIMS:1,11,16,{dim_33_r0},35,233|Y24N24:OK|PARITY:3/4,N18R151,BP252_256_16_16"
     )
     return {
         "n2_q3_coset_blocks_S1_S2": {1: coset_hist[1], 2: coset_hist[2]},
@@ -5613,10 +5771,18 @@ def run_module_9_harmonic_mean_and_boolean_tensor_fock():
         "boolean_par0_T1_tvd_n2_q3": str(tvd_par0_bool),
         "boolean_parity_T1_tvd_n2_q3": str(tvd_parity_n2_q3),
         "boolean_span_dims_q3_n2": (dim_23_r0, dim_23_r1, dim_23_r2),
-        "boolean_span_dims_q3_n3": (1, dim_33_r1, dim_33_r2),
+        "boolean_span_dims_q3_n3": (dim_33_r0, dim_33_r1, dim_33_r2),
         "boolean_y24_n24_A0_fixed_zero_and_162_le4_marginals_match": True,
         "boolean_y24_n24_zero_T1_td_on_973_chars_verified": True,
-        "boolean_parity_nonvacuous_n18_R151_and_ceA_block_parity_verified": True,
+        "boolean_parity_nonvacuous_n18_R151_verified": True,
+        "ceA_block_parity_n6_q17_votes_uncond_cond_majs_globals": (
+            bp_uncond_correct_votes,
+            bp_total_evals,
+            bp_cond_correct,
+            bp_correct_blk_majs,
+            bp_correct_global_pars,
+        ),
+        "ceA_r9_union_err_lt_1_6": True,
         "digest": sha256("|".join(records).encode("utf-8")).hexdigest()[:16],
     }
 
@@ -5718,12 +5884,30 @@ def run_module_10_sublinear_prime_pigeonhole_and_nonlinear():
 
     balls_2_5 = build_rank_balls_fq(2, 5, 2)
     chi_11_q5 = (1, 4, 4, 1)
+    # Explicit 3-term canonical-MLE upper-bound witness for chi_11 in F_5^4: 3*L_(0,0) + 4*L_(1,1) + 3*L_(2,2) == (1,4,4,1) mod 5
+    r5_2_terms = (((0, 0), 3), ((1, 1), 4), ((2, 2), 3))
+    r5_2_comb = tuple(
+        sum(coeff * ml_tensor_vec(z_pt, 5)[idx] for z_pt, coeff in r5_2_terms) % 5
+        for idx in range(4)
+    )
+    r5_2_metered_ok = True
+    for x_b in range(4):
+        e_tbl = tuple(1 if j == x_b else 0 for j in range(4))
+        orc_52 = TrackedMLEOracle(e_tbl, 2, 5, "r5_2")
+        val_52 = sum(coeff * orc_52.query(z_pt) for z_pt, coeff in r5_2_terms) % 5
+        if orc_52.query_count != 3 or val_52 != chi_11_q5[x_b]:
+            r5_2_metered_ok = False
+            break
+    r5_2_exact = len(r5_2_terms)
     check(
         len(balls_2_5[1]) == 101
-        and (chi_11_q5 not in balls_2_5[2]),
-        "thm6_exact_R5_2_equals_3_via_complete_S2_ball_in_F5_4",
+        and (chi_11_q5 not in balls_2_5[2])
+        and r5_2_comb == chi_11_q5
+        and r5_2_metered_ok
+        and r5_2_exact == 3,
+        "thm6_exact_R5_2_equals_3_via_complete_S2_ball_and_explicit_3term_witness_in_F5_4",
     )
-    record_inner_witness(len(balls_2_5[1]) * (len(balls_2_5[1]) - 1))
+    record_inner_witness(len(balls_2_5[1]) * (len(balls_2_5[1]) - 1) + 4 * len(r5_2_terms))
 
     rs_3_120 = _sympair_exact_binom_lb(3, 120)
     new_3_120 = _pigeonhole_recurrence_lb(3, 120)
@@ -5735,14 +5919,18 @@ def run_module_10_sublinear_prime_pigeonhole_and_nonlinear():
     new_11_200 = _pigeonhole_recurrence_lb(11, 200)
     check(
         rs_3_120 == 51054169252
-        and new_3_120 > rs_3_120 * int_pow(10, 10)
+        and new_3_120 == 2193180411619173533387
+        and 10 * new_3_120 > 42 * int_pow(10, 10) * rs_3_120
         and rs_5_250 == 3173
-        and new_5_250 > rs_5_250 * int_pow(10, 20)
+        and new_5_250 == 4537411688566950663892360
+        and 10 * new_5_250 > 14 * int_pow(10, 21) * rs_5_250
         and rs_7_400 == 96
-        and new_7_400 > rs_7_400 * int_pow(10, 24)
+        and new_7_400 == 2425412360943321949319808792
+        and 10 * new_7_400 > 25 * int_pow(10, 25) * rs_7_400
         and rs_11_200 == 1
-        and new_11_200 > int_pow(10, 8),
-        "thm6_massive_domination_over_thm5_and_sublinear_q11_n200_breakthrough",
+        and new_11_200 == 1175941594
+        and new_11_200 > int_pow(10, 9),
+        "thm6_exact_benchmark_equalities_and_cross_multiplied_domination_factors",
     )
 
     # Theorem 7 (Part 1): Minimal-Zero-Sum / Davenport Upper Bound R_q(d(q-2)+1) <= (q-1)^d + 1
@@ -5778,7 +5966,8 @@ def run_module_10_sublinear_prime_pigeonhole_and_nonlinear():
             and (d_d != 2 or q_cnt < bp_ub) and extra_ok,
             f"thm7_davenport_minimal_zero_sum_q{q_d}_d{d_d}_n{n_d}_{q_cnt}_vs_bp{bp_ub}",
         )
-        record_inner_witness(1 << n_d)
+        # Executed subset evaluations: (2^n_d - 2) proper nonempty subsets in loop + 1 full subset check
+        record_inner_witness((1 << n_d) - 1)
         dav_summary[f"q{q_d}_d{d_d}_n{n_d}"] = (q_cnt, bp_ub)
 
     pts_3_3 = (((1, 1, 1), 2), ((1, 2, 2), 2), ((2, 1, 2), 2), ((2, 2, 1), 2), ((0, 0, 0), 1))
@@ -5954,15 +6143,19 @@ def run_module_10_sublinear_prime_pigeonhole_and_nonlinear():
     )
 
     records.append(
-        f"M10|REC:{r3_seq[:6]},{r5_seq[:6]}|DOM:{new_3_120},{new_11_200}|DAV:{dav_summary}|NL4:OK"
+        f"M10|REC:{r3_seq[:6]},{r5_seq[:6]}|DOM:{new_3_120},{new_5_250},{new_7_400},{new_11_200}|DAV:{dav_summary}|NL4:OK"
     )
     return {
         "pigeonhole_R3_0_to_10": r3_seq,
         "pigeonhole_R5_0_to_10": r5_seq,
         "piecewise_low_n_5_1_5_2_7_4_verified": True,
-        "R5_2_exact_verified": 3,
-        "R3_120_lb_digits": len(str(new_3_120)),
-        "R11_200_lb_beats_1e8": new_11_200,
+        "R5_2_exact_verified": r5_2_exact,
+        "pigeonhole_exact_benchmarks": {
+            "q3_n120": new_3_120,
+            "q5_n250": new_5_250,
+            "q7_n400": new_7_400,
+            "q11_n200": new_11_200,
+        },
         "davenport_gadgets_vs_block_product": dav_summary,
         "davenport_n6_q3_25q_beats_27q_64_basis_verified": True,
         "davenport_n7_q5_17q_beats_20q_128_basis_verified": True,
