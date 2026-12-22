@@ -36,8 +36,8 @@ Module Map (mirroring manuscript Sections 2--5):
         classical Boolean vs. non-Boolean TVDs, coherent 2-quantum-point-query
         counterexamples, non-affine witness, & 2-witness QCMA counterexample /
         amplified-witness contradiction witnesses
-  - M8: 27-class SCC-condensation inclusion graph, naive QCMA substitution
-        counterexample, amplified Hoeffding threshold-bisection estimator,
+  - M8: 27-class SCC-condensation inclusion graph, unpromised-witness
+        substitution control, amplified Hoeffding threshold-bisection estimator,
         R_par = 27 parallel repetition, & coordinated 3-copy private-coin DP
   - M9: Harmonic-mean eigenvalue & operator-norm Tensor-Fock compression
         (Q(zeta_3) Pauli-Y transpose audit, coset-block tightening, rank-11
@@ -1386,8 +1386,11 @@ def run_forrelation_sumcheck_protocol(f_tbl, g_tbl, n, q, claimed_c, challenges,
 
 
 def uniform_un_verifier_decode_and_check_claim(n, q, claimed_c, mode="balanced"):
-    """Verifier-only polynomial-time Theorem 2(2) claim decoding and envelope check using U_n = floor(2^{3n/2})."""
-    if not (is_prime_int(q) and q > 2 * n + 1):
+    """Verifier-only polynomial-time Theorem 2(2) claim decoding and envelope check using U_n = floor(2^{3n/2}).
+
+    Precondition (Definition 3): q is supplied by the oracle specification as an odd prime.
+    Every arithmetic operation here runs in polynomial time in (n, bit_length(q)) without trial division."""
+    if not ((q & 1) == 1 and q > 2 * n + 1):
         raise RuntimeError("UNIFORM_VERIFIER_Q_LE_2N_PLUS_1")
     u_n = isqrt(1 << (3 * n))
     if mode == "balanced":
@@ -1419,8 +1422,10 @@ def simulate_uniform_un_forrelation_protocol(
     f_tbl, g_tbl, n, q, claimed_c, challenges, tau_yes_frac, mode="balanced", signed=False, cheat_plan=None
 ):
     """End-to-end simulation of the uniform polynomial-time Theorem 2(2) verifier paired with an
-    exhaustive reference prover transcript generator (prover work is exponential; verifier checks
-    and oracle queries are strictly polynomial-time)."""
+    exhaustive reference prover transcript generator (primality validation of finite test fixtures
+    and prover work live here; the verifier helpers themselves run strictly in polynomial time)."""
+    if not is_prime_int(q):
+        raise RuntimeError("FIXTURE_Q_NOT_PRIME")
     valid_claim, z0, u_n = uniform_un_verifier_decode_and_check_claim(n, q, claimed_c, mode=mode)
     if not valid_claim:
         return {"accepted": False, "reason": "invalid_decoded_claim", "z0": z0, "u_n": u_n}
@@ -1711,6 +1716,42 @@ def run_module_1_mobius_walsh_sumcheck():
         and (not u_d4_out_env["accepted"]) and u_d4_out_env["reason"] == "invalid_decoded_claim"
         and n2_q5_rejected and n2_q7_ok and n2_q7_z0 == 8 and n2_q7_u2 == 8,
         "thm2_uniform_Un_protocol_simulation_balanced_div4_and_q_gt_2n1_boundary",
+    )
+
+    # Large-prime verifier-only polynomial-time regression at n = 80, q = M_127 = 2^127 - 1 (no truth table, no trial division)
+    n_big = 80
+    q_m127 = (1 << 127) - 1
+    u_80 = 1 << 120
+    z_big_yes = u_80
+    z_big_neg = -u_80
+    z_big_no = 1 << 118
+    z_big_out = u_80 + 4
+    z_big_bad4 = u_80 - 1
+    v_b_yes, z_b_yes, u_b_chk = uniform_un_verifier_decode_and_check_claim(n_big, q_m127, z_big_yes % q_m127, "balanced")
+    v_b_neg, z_b_neg, _ = uniform_un_verifier_decode_and_check_claim(n_big, q_m127, z_big_neg % q_m127, "balanced")
+    v_b_no, z_b_no, _ = uniform_un_verifier_decode_and_check_claim(n_big, q_m127, z_big_no % q_m127, "balanced")
+    v_b_out, _, _ = uniform_un_verifier_decode_and_check_claim(n_big, q_m127, z_big_out % q_m127, "balanced")
+    v_b_bad4, _, _ = uniform_un_verifier_decode_and_check_claim(n_big, q_m127, z_big_bad4 % q_m127, "balanced")
+    v_d_yes, z_d_yes, _ = uniform_un_verifier_decode_and_check_claim(n_big, q_m127, z_big_yes % q_m127, "div4")
+    v_d_neg, z_d_neg, _ = uniform_un_verifier_decode_and_check_claim(n_big, q_m127, z_big_neg % q_m127, "div4")
+    even_q_rejected = False
+    try:
+        uniform_un_verifier_decode_and_check_claim(n_big, q_m127 + 1, 0, "balanced")
+    except RuntimeError:
+        even_q_rejected = True
+    record_inner_witness(8)
+    check(
+        u_b_chk == u_80
+        and v_b_yes and z_b_yes == z_big_yes and uniform_un_verifier_decide_threshold(z_b_yes, n_big, tau_half, signed=False)
+        and v_b_neg and z_b_neg == z_big_neg
+        and uniform_un_verifier_decide_threshold(z_b_neg, n_big, tau_half, signed=False)
+        and (not uniform_un_verifier_decide_threshold(z_b_neg, n_big, tau_half, signed=True))
+        and v_b_no and z_b_no == z_big_no and (not uniform_un_verifier_decide_threshold(z_b_no, n_big, tau_half, signed=False))
+        and (not v_b_out) and (not v_b_bad4)
+        and v_d_yes and z_d_yes == z_big_yes
+        and v_d_neg and z_d_neg == z_big_neg
+        and even_q_rejected,
+        "thm2_uniform_un_verifier_large_prime_n80_mersenne127_polytime",
     )
 
     records.append(
@@ -2939,16 +2980,26 @@ def run_module_4_three_and_four_fold_forrelation():
         orc_sp = TrackedMLEOracle(f_one, n_sp, q_sp, f"f1_n{n_sp}")
         orc_g_sp = TrackedMLEOracle(g_mid, n_sp, q_sp, f"g_mid_n{n_sp}")
         active = [()]
+        max_visited_node_var = F0
+        suffix_evals_sp = 0
         for j_step in range(1, n_sp + 1):
             nxt_active = []
             suf_zero = (0,) * (n_sp - j_step)
             for pref in active:
                 for bit in (0, 1):
                     cand = pref + (bit,)
+                    cand_int = sum(b << (j_step - 1 - pos) for pos, b in enumerate(cand))
+                    z_all_suf = _exact_slice_Z_samples(f_one, n_sp, cand_int, j_step)
+                    m_suf = fdiv(sum(z_all_suf, F0), len(z_all_suf))
+                    v_suf = fdiv(sum((val * val for val in z_all_suf), F0), len(z_all_suf)) - m_suf * m_suf
+                    if v_suf > max_visited_node_var:
+                        max_visited_node_var = v_suf
+                    suffix_evals_sp += len(z_all_suf)
                     w_val = balanced_lift(eval_partial_walsh_via_mle_oracle(orc_sp, cand, suf_zero), q_sp)
                     if w_val != 0:
                         nxt_active.append(cand)
             active = nxt_active
+        record_inner_witness(suffix_evals_sp)
         phi_heavy = F0
         for y_bits in active:
             wf_v = balanced_lift(eval_sg_at_poles_diagonal_lagrange(orc_sp, y_bits), q_sp)
@@ -2957,6 +3008,7 @@ def run_module_4_three_and_four_fold_forrelation():
         tot_sp_q = orc_sp.query_count + orc_g_sp.query_count
         check(
             var_unif == Fraction(N_sp - 1, 1)
+            and max_visited_node_var == F0
             and active == [(0,) * n_sp]
             and phi_heavy == mean_sp
             and orc_sp.query_count == 3 * n_sp + 1
@@ -2965,7 +3017,13 @@ def run_module_4_three_and_four_fold_forrelation():
             and tot_sp_q <= 4 * n_sp,
             f"thm8_hybrid_km_crushes_single_spike_var_{N_sp - 1}_to_0_n{n_sp}",
         )
-        spike_crush[n_sp] = (frac_to_exact_int(var_unif), 0, orc_sp.query_count, orc_g_sp.query_count, tot_sp_q)
+        spike_crush[n_sp] = (
+            frac_to_exact_int(var_unif),
+            frac_to_exact_int(max_visited_node_var),
+            orc_sp.query_count,
+            orc_g_sp.query_count,
+            tot_sp_q,
+        )
 
     f6_4sp = tuple(
         -1 if (((x >> 5) & 1) & ((x >> 4) & 1)) ^ bit_parity(x & 0b001011) else 1
@@ -4012,7 +4070,7 @@ def run_module_6_spectral_forrelation_sumcheck_and_inversion():
     record_inner_witness(total_deg3_5th_pt_checks)
     check(
         total_deg3_5th_pt_checks == 46 and max_schatten_deg_obs == 3,
-        "thm18_schatten_sumcheck_all_46_rounds_5th_point_cubic_degree_certified",
+        "thm18_schatten_sumcheck_all_46_rounds_5th_point_cubic_consistency",
     )
 
     # Theorem 18(2) rank-based bounded-coin rejection-sampling regressions at q = 17, 257 (Fermat primes 2^m + 1)
@@ -4985,7 +5043,7 @@ def run_module_8_interactive_proof_collapse_and_lattice():
     check(
         yes_max >= Fraction(2, 3) and no_max <= Fraction(1, 3)
         and len(unpromised_pairs) == 2,
-        "thm22_naive_qcma_verifier_substitution_counterexample_has_2_unpromised_pairs",
+        "thm22_unpromised_witness_substitution_control_has_2_unpromised_pairs",
     )
     ma_sim_all_valid = True
     for unprom_assignment in range(4):
@@ -5058,8 +5116,8 @@ def run_module_8_interactive_proof_collapse_and_lattice():
     sound_after_par = _exact_binomial_strict_majority_err(r_par, Fraction(11, 24))
     comp_after_par = F1 - sound_after_par
     check(
-        sound_after_par <= Fraction(1, 3) and comp_after_par >= Fraction(2, 3),
-        "thm22_exact_parallel_rep_R27_restores_13_24_vs_11_24_to_2_3_vs_1_3",
+        sound_after_par < Fraction(1, 3) and comp_after_par > Fraction(2, 3),
+        "thm22_exact_parallel_rep_R27_restores_13_24_vs_11_24_strictly_beyond_2_3_vs_1_3",
     )
 
     s_game, v_coord_3, v_indep_3, v_brute_3 = _verify_coordinated_3copy_private_coin_game()
@@ -5297,11 +5355,13 @@ def run_module_9_harmonic_mean_and_boolean_tensor_fock():
     branches_2 = (d0, d1)
     branches_2_rev = (d1, d0)
     rho_par0 = _avg_2branch_rho_qz3(par0_f3_4, branches_2)
+    rho_par0_rev = _avg_2branch_rho_qz3(par0_f3_4, branches_2_rev)
     rho_par1 = _avg_2branch_rho_qz3(par1_f3_4, branches_2)
     rho_unif = _avg_2branch_rho_qz3(all_f3_4, branches_2)
     rho_par1_rev = _avg_2branch_rho_qz3(par1_f3_4, branches_2_rev)
     rho_unif_rev = _avg_2branch_rho_qz3(all_f3_4, branches_2_rev)
     drho_par0 = [[qz3_sub(rho_par0[r][c], rho_unif[r][c]) for c in (0, 1)] for r in (0, 1)]
+    drho_par0_rev = [[qz3_sub(rho_par0_rev[r][c], rho_unif_rev[r][c]) for c in (0, 1)] for r in (0, 1)]
     drho_par1 = [[qz3_sub(rho_par1[r][c], rho_unif[r][c]) for c in (0, 1)] for r in (0, 1)]
     drho_par1_rev = [[qz3_sub(rho_par1_rev[r][c], rho_unif_rev[r][c]) for c in (0, 1)] for r in (0, 1)]
 
@@ -5314,15 +5374,19 @@ def run_module_9_harmonic_mean_and_boolean_tensor_fock():
         return M2
 
     M_par0 = _build_mdelta_2x2(par0_f3_4, all_f3_4, branches_2)
+    M_par0_rev = _build_mdelta_2x2(par0_f3_4, all_f3_4, branches_2_rev)
     M_par1 = _build_mdelta_2x2(par1_f3_4, all_f3_4, branches_2)
     M_par1_rev = _build_mdelta_2x2(par1_f3_4, all_f3_4, branches_2_rev)
     M_par0_T = [[M_par0[c][r] for c in (0, 1)] for r in (0, 1)]
+    M_par0_rev_T = [[M_par0_rev[c][r] for c in (0, 1)] for r in (0, 1)]
     M_par1_T = [[M_par1[c][r] for c in (0, 1)] for r in (0, 1)]
     M_par1_rev_T = [[M_par1_rev[c][r] for c in (0, 1)] for r in (0, 1)]
 
     op_X = [[QZ3_ZERO, QZ3_ONE], [QZ3_ONE, QZ3_ZERO]]
     tr_X_dir = _mat_trace_prod_2x2_qz3(op_X, drho_par0)
     tr_X_lift = _lifted_expect_4d_qz3(M_par0_T, op_X)
+    tr_X_dir_rev = _mat_trace_prod_2x2_qz3(op_X, drho_par0_rev)
+    tr_X_lift_rev = _lifted_expect_4d_qz3(M_par0_rev_T, op_X)
     iw3 = qz3_sub(qz3_pow_w(1), qz3_pow_w(2))
     neg_iw3 = qz3_sub(QZ3_ZERO, iw3)
     op_Y_skew = [[QZ3_ZERO, neg_iw3], [iw3, QZ3_ZERO]]
@@ -5332,15 +5396,18 @@ def run_module_9_harmonic_mean_and_boolean_tensor_fock():
     tr_Y_dir_rev = _mat_trace_prod_2x2_qz3(op_Y_skew, drho_par1_rev)
     tr_Y_lift_rev_transposed = _lifted_expect_4d_qz3(M_par1_rev_T, op_Y_skew)
     tr_Y_lift_rev_wrong_untransposed = _lifted_expect_4d_qz3(M_par1_rev, op_Y_skew)
-    record_inner_witness(27 + 27 + 81 + 27 + 81)
+    record_inner_witness(27 + 27 + 27 + 81 + 27 + 81)
     check(
         M_par0[1][0] == qz3_conj(M_par0[0][1])
+        and M_par0_rev[1][0] == qz3_conj(M_par0_rev[0][1])
         and M_par1[1][0] == qz3_conj(M_par1[0][1])
         and M_par1[0][1] != M_par1[1][0]
         and drho_par1[0][1] == qz3_scale_frac(qz3_pow_w(1), FHALF)
         and drho_par1_rev[0][1] == qz3_scale_frac(qz3_pow_w(2), FHALF)
         and tr_X_dir == QZ3_ONE
         and tr_X_lift == tr_X_dir
+        and tr_X_dir_rev == QZ3_ONE
+        and tr_X_lift_rev == tr_X_dir_rev
         and tr_Y_dir == (Fraction(-3, 2), F0)
         and tr_Y_lift_transposed == tr_Y_dir
         and tr_Y_lift_wrong_untransposed == (Fraction(3, 2), F0)
@@ -5348,7 +5415,7 @@ def run_module_9_harmonic_mean_and_boolean_tensor_fock():
         and tr_Y_dir_rev == (Fraction(3, 2), F0)
         and tr_Y_lift_rev_transposed == tr_Y_dir_rev
         and tr_Y_lift_rev_wrong_untransposed == (Fraction(-3, 2), F0),
-        "thm15_exact_complex_pauli_Y_trace_lifting_both_branch_orderings_in_Q_zeta3",
+        "thm15_exact_pauli_X_and_complex_pauli_Y_trace_lifting_both_branch_orderings_in_Q_zeta3",
     )
 
     coset_hist = {}
@@ -6263,13 +6330,36 @@ def run_module_10_sublinear_prime_pigeonhole_and_nonlinear():
         len(sign_idx) == 186 and (not _adaptive_tree_exists(resp3, w3_sign_t, sign_idx, 4)),
         "thm7_n3_q3_sign_impossible_adaptive_depth_4",
     )
-    record_inner_witness(len(all3) + len(all3) + len(gap4_idx) + len(sign_idx))
+    # Matching positive depth-5 certificates for all four harder targets plus explicit 5-query nonadaptive Gap-1/2 witness
+    na5_gap4_pts = ((0, 0, 2), (0, 2, 0), (1, 1, 2), (2, 1, 0), (2, 2, 1))
+    na5_gap4_z = tuple(qpts3.index(p) for p in na5_gap4_pts)
+    na5_seen = {}
+    na5_gap4_ok = True
+    for idx_g4 in gap4_idx:
+        sig_g4 = tuple(resp3[zi][idx_g4] for zi in na5_gap4_z)
+        if sig_g4 in na5_seen and na5_seen[sig_g4] != w3_gap4_t[idx_g4]:
+            na5_gap4_ok = False
+            break
+        na5_seen[sig_g4] = w3_gap4_t[idx_g4]
+    check(
+        _adaptive_tree_exists(resp3, w3_mod3, all3, 5)
+        and _adaptive_tree_exists(resp3, w3_is0_mod3, all3, 5)
+        and _adaptive_tree_exists(resp3, w3_gap4_t, gap4_idx, 5)
+        and _adaptive_tree_exists(resp3, w3_sign_t, sign_idx, 5)
+        and na5_gap4_ok,
+        "thm7_n3_q3_all_four_harder_targets_exact_adaptive_depth_5_and_na5_gap_half",
+    )
+    record_inner_witness(2 * (len(all3) + len(all3) + len(gap4_idx) + len(sign_idx)) + len(gap4_idx))
 
+    # Four-query Booleanity-forcing conjunction of three quadratic zero tests (total degree 6 over F_3)
+    # plus exact F_3 degree-bound rank audit on the 72 promise tables and genuine degree-2 indicator 1 - L(f)^2
     gap8_depth3_imp = not _adaptive_tree_exists(resp3, w3_gap8_t, gap8_idx, 3)
     nl_q4 = ((0, 0, 0), (0, 0, 1), (1, 1, 0), (2, 2, 0))
     nl_ok = True
     yes_cnt = 0
     no_cnt = 0
+    gap8_replies = []
+    gap8_targets = []
     for idx_t in gap8_idx:
         f_t = tbls3[idx_t]
         orc = TrackedMLEOracle(f_t, 3, 3)
@@ -6279,6 +6369,8 @@ def run_module_10_sublinear_prime_pigeonhole_and_nonlinear():
         p3 = (1 - r4 * r4) % 3
         pred = (p1 * p2 * p3) % 3
         want = w3_gap8_t[idx_t]
+        gap8_replies.append((r1, r2, r3, r4))
+        gap8_targets.append(want)
         if len(orc.queries) != 4 or pred != want:
             nl_ok = False
             break
@@ -6287,7 +6379,81 @@ def run_module_10_sublinear_prime_pigeonhole_and_nonlinear():
         else:
             no_cnt += 1
 
-    # Alternative 4-query linear statistic L(f) = f(010) + f(001) + f(100) + 2*f~(222) === W_f(111) + 2*f(111) (mod 3)
+    # Verify exact reduced monomial expansion of P over F_3[r1,r2,r3,r4]/(r_i^3 - r_i): coeff of r2^2 r3^2 r4^2 is -1 === 2 (mod 3)
+    def _poly_mul_mod3_reduced(p_a, p_b):
+        res = {}
+        for ea, ca in p_a.items():
+            for eb, cb in p_b.items():
+                e_new = []
+                for idx_c in range(4):
+                    s_e = ea[idx_c] + eb[idx_c]
+                    while s_e >= 3:
+                        s_e -= 2
+                    e_new.append(s_e)
+                t_e = tuple(e_new)
+                res[t_e] = (res.get(t_e, 0) + ca * cb) % 3
+        return {k: v for k, v in res.items() if v != 0}
+
+    fac1 = {(0, 0, 0, 0): 1, (2, 0, 0, 0): 2, (1, 1, 0, 0): 1, (0, 2, 0, 0): 2}
+    fac2 = {(0, 0, 0, 0): 1, (2, 0, 0, 0): 2, (1, 0, 1, 0): 2, (0, 0, 2, 0): 2}
+    fac3 = {(0, 0, 0, 0): 1, (0, 0, 0, 2): 2}
+    p_expanded = _poly_mul_mod3_reduced(_poly_mul_mod3_reduced(fac1, fac2), fac3)
+    p_total_deg = max(sum(e) for e in p_expanded)
+    p_coeff_r22r32r42 = p_expanded.get((0, 2, 2, 2), 0)
+
+    def _f3_rank_cols(col_vecs):
+        if not col_vecs:
+            return 0
+        n_rows = len(col_vecs[0])
+        rows = [[col[r] % 3 for col in col_vecs] for r in range(n_rows)]
+        n_cols = len(col_vecs)
+        rank = 0
+        for c in range(n_cols):
+            piv = None
+            for r in range(rank, n_rows):
+                if rows[r][c] != 0:
+                    piv = r
+                    break
+            if piv is None:
+                continue
+            rows[rank], rows[piv] = rows[piv], rows[rank]
+            inv_p = 1 if rows[rank][c] == 1 else 2
+            for j in range(c, n_cols):
+                rows[rank][j] = (rows[rank][j] * inv_p) % 3
+            for r in range(n_rows):
+                if r != rank and rows[r][c] != 0:
+                    fac = rows[r][c]
+                    for j in range(c, n_cols):
+                        rows[r][j] = (rows[r][j] - fac * rows[rank][j]) % 3
+            rank += 1
+            if rank == n_rows:
+                break
+        return rank
+
+    deg_ranks_f3 = {}
+    for max_deg_check in (2, 3, 4):
+        monoms = [
+            e for e in itertools.product((0, 1, 2), repeat=4)
+            if sum(e) <= max_deg_check
+        ]
+        cols_m = []
+        for e in monoms:
+            col_e = []
+            for rep in gap8_replies:
+                val = 1
+                for idx_c in range(4):
+                    if e[idx_c] == 1:
+                        val = (val * rep[idx_c]) % 3
+                    elif e[idx_c] == 2:
+                        val = (val * rep[idx_c] * rep[idx_c]) % 3
+                col_e.append(val)
+            cols_m.append(col_e)
+        r_base = _f3_rank_cols(cols_m)
+        r_aug = _f3_rank_cols(cols_m + [gap8_targets])
+        deg_ranks_f3[max_deg_check] = (r_base, r_aug)
+
+    # Alternative 4-query linear statistic L(f) = f(010) + f(001) + f(100) + 2*f~(222) === W_f(111) + 2*f(111) (mod 3),
+    # whose zero test 1 - L(f)^2 (mod 3) is genuinely a degree-2 indicator on all 72/72 promise tables
     lin_q4 = ((0, 1, 0), (0, 0, 1), (1, 0, 0), (2, 2, 2))
     lin_ok = True
     for idx_t in gap8_idx:
@@ -6296,8 +6462,8 @@ def run_module_10_sublinear_prime_pigeonhole_and_nonlinear():
         l1, l2, l3, l4 = (orc_l.query(z) for z in lin_q4)
         lin_stat = (l1 + l2 + l3 + 2 * l4) % 3
         want_lin = (w3_int[idx_t] + 2 * f_t[7]) % 3
-        pred_lin = 1 if lin_stat == 0 else 0
-        if len(orc_l.queries) != 4 or lin_stat != want_lin or pred_lin != w3_gap8_t[idx_t]:
+        pred_lin_deg2 = (1 - lin_stat * lin_stat) % 3
+        if len(orc_l.queries) != 4 or lin_stat != want_lin or pred_lin_deg2 != w3_gap8_t[idx_t]:
             lin_ok = False
             break
 
@@ -6315,6 +6481,9 @@ def run_module_10_sublinear_prime_pigeonhole_and_nonlinear():
     check(
         gap8_depth3_imp
         and nl_ok
+        and p_total_deg == 6
+        and p_coeff_r22r32r42 == 2
+        and deg_ranks_f3 == {2: (12, 13), 3: (19, 20), 4: (23, 23)}
         and lin_ok
         and yes_cnt == 2
         and no_cnt == 70
@@ -6323,11 +6492,11 @@ def run_module_10_sublinear_prime_pigeonhole_and_nonlinear():
         and set(f_bool_outside_promise) == {1, 2} and w_bool_col_int == 6 and (w_bool_col_int % 3) == 0
         and sigs_nonbool_col == sigs_chi
         and (0 in f_nonbool_zero_w) and w_nonbool_mod3 == 0,
-        "thm7_gap1_4q_polynomial_and_linear_statistic_72_72_vs_boolean_and_nonboolean_collisions",
+        "thm7_gap1_4q_deg6_conjunction_and_deg2_linear_L_72_72_vs_boolean_and_nonboolean_collisions",
     )
 
     records.append(
-        f"M10|REC:{r3_seq[:6]},{r5_seq[:6]}|DOM:{new_3_120},{new_5_250},{new_7_400},{new_11_200}|DAV:{dav_summary}|NL4:OK"
+        f"M10|REC:{r3_seq[:6]},{r5_seq[:6]}|DOM:{new_3_120},{new_5_250},{new_7_400},{new_11_200}|DAV:{dav_summary}|NL4:DEG6_L2"
     )
     return {
         "pigeonhole_R3_0_to_10": r3_seq,
@@ -6343,8 +6512,9 @@ def run_module_10_sublinear_prime_pigeonhole_and_nonlinear():
         "davenport_gadgets_vs_block_product": dav_summary,
         "davenport_n6_q3_25q_beats_27q_64_basis_verified": True,
         "davenport_n7_q5_17q_beats_20q_128_basis_verified": True,
-        "n3_q3_adaptive_depth4_impossible_4_targets": True,
-        "n3_q3_gap1_4q_poly_and_linear_stat_72_tables_verified": True,
+        "n3_q3_exact_adaptive_depth_5_4_targets_verified": True,
+        "n3_q3_gap1_4q_deg6_conjunction_and_deg2_linear_L_72_tables_verified": True,
+        "n3_q3_gap1_f3_degree_ranks": deg_ranks_f3,
         "digest": sha256("|".join(records).encode("utf-8")).hexdigest()[:16],
     }
 
