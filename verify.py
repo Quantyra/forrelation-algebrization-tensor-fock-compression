@@ -68,8 +68,9 @@ Epistemic Scope:
   - Narrower problem-specific questions that remain open: the residual
     linear-rank prime window Omega(n/log n) <= q = o(n); the bounded-error
     adaptive canonical-MLE query complexity of directly supplied 2-fold
-    Gap-Forrelation over a fixed odd prime (and nonlinear randomized complexity
-    of Theorem 7's specific Walsh targets); and adaptive canonical-MLE query
+    Gap-Forrelation over a fixed odd prime; the exact minimum worst-case
+    randomized adaptive query depths at n = q = 3 (with error <= 1/3) for the
+    four Walsh targets in Theorem 7(3); and adaptive canonical-MLE query
     complexity of directly supplied 3-fold Forrelation over large fields.
   - Unconditional algebrizing QMA^O not<= QCMA^{O~} remains strictly open.
 """
@@ -5578,6 +5579,32 @@ def run_module_9_harmonic_mean_and_boolean_tensor_fock():
         hm_obs = fdiv(a_obs * b_obs, a_obs + b_obs)
         return (lmax_obs, lmin_obs, hm_obs)
 
+    def _exact_rational_matrix_rank(mat):
+        """Exact Gaussian-elimination rank over Q using Fraction and fdiv (zero-float)."""
+        nrows = len(mat)
+        ncols = len(mat[0]) if nrows > 0 else 0
+        work = [[mat[r][c] for c in range(ncols)] for r in range(nrows)]
+        rk = 0
+        for col in range(ncols):
+            piv = -1
+            for r in range(rk, nrows):
+                if work[r][col] != F0:
+                    piv = r
+                    break
+            if piv == -1:
+                continue
+            if piv != rk:
+                work[rk], work[piv] = work[piv], work[rk]
+            piv_val = work[rk][col]
+            for r in range(rk + 1, nrows):
+                if work[r][col] != F0:
+                    fac = fdiv(work[r][col], piv_val)
+                    work[r][col] = F0
+                    for c in range(col + 1, ncols):
+                        work[r][c] = work[r][c] - fac * work[rk][c]
+            rk += 1
+        return rk
+
     m_dense_19 = [[F0 if i == j else eps for j in range(19)] for i in range(19)]
     v_dense_max = tuple(F1 for _ in range(19))
     v_dense_min = (F1, FM1) + tuple(F0 for _ in range(17))
@@ -5592,45 +5619,36 @@ def run_module_9_harmonic_mean_and_boolean_tensor_fock():
         m_bip_18, v_bip_max, v_bip_min, 9 * eps, -9 * eps
     )
 
-    # Mandatory fail-closed zero-matrix mutation negative controls
-    zero_bip_rejected = False
-    try:
-        _certify_exact_extrema_and_harmonic_mean(
-            [[F0 for _ in range(18)] for _ in range(18)], v_bip_max, v_bip_min, 9 * eps, -9 * eps
-        )
-    except RuntimeError:
-        zero_bip_rejected = True
-    zero_dense_rejected = False
-    try:
-        _certify_exact_extrema_and_harmonic_mean(
-            [[F0 for _ in range(19)] for _ in range(19)], v_dense_max, v_dense_min, 18 * eps, -eps
-        )
-    except RuntimeError:
-        zero_dense_rejected = True
-    record_inner_witness(19 + 19 + 18 + 18)
-    check(
-        zero_bip_rejected and zero_dense_rejected,
-        "thm15_zero_matrix_mutation_negative_controls_fail_closed_for_bip18_and_dense19",
-        "structural_probe",
-    )
-
     g_shift = (1, 1, 0, 0)
     neg_g_shift = (2, 2, 0, 0)
     two_L_02 = tuple((2 * v) % 3 for v in ml_tensor_vec((0, 2), 3))
-    s1_set = balls_2_3[1]
+    d_to_idx = {D: idx for idx, D in enumerate(s1_23)}
     sp_coset_hist = {}
-    sp_vis = set()
-    for D in s1_23:
-        if D in sp_vis:
+    sp_cosets = []
+    sp_vis_idx = set()
+    for idx_d, D in enumerate(s1_23):
+        if idx_d in sp_vis_idx:
             continue
-        sz_sp = 0
+        cur_coset = []
         for c in range(3):
             Dc = tuple((D[t] + c * g_shift[t]) % 3 for t in range(4))
-            if Dc in s1_set:
-                sp_vis.add(Dc)
-                sz_sp += 1
-        sp_coset_hist[sz_sp] = sp_coset_hist.get(sz_sp, 0) + 1
-    sp_rank_exact = sp_coset_hist.get(2, 0) * 2 + sp_coset_hist.get(3, 0) * 3
+            if Dc in d_to_idx:
+                j_idx = d_to_idx[Dc]
+                sp_vis_idx.add(j_idx)
+                cur_coset.append(j_idx)
+        cur_coset.sort()
+        sp_cosets.append(tuple(cur_coset))
+        sp_coset_hist[len(cur_coset)] = sp_coset_hist.get(len(cur_coset), 0) + 1
+    sp_rank_hist = sp_coset_hist.get(2, 0) * 2 + sp_coset_hist.get(3, 0) * 3
+
+    coset_id_of = {}
+    for cid, c_members in enumerate(sp_cosets):
+        for idx_m in c_members:
+            coset_id_of[idx_m] = cid
+    m_sparse_expected = [
+        [eps if (i != j and coset_id_of[i] == coset_id_of[j]) else F0 for j in range(19)]
+        for i in range(19)
+    ]
 
     m_sparse_19 = []
     for di in s1_23:
@@ -5642,23 +5660,96 @@ def run_module_9_harmonic_mean_and_boolean_tensor_fock():
             else:
                 row_s.append(F0)
         m_sparse_19.append(row_s)
-    psd_top_sp, _ = ldl_check_psd_or_spd(
-        [[(2 * eps - m_sparse_19[i][j]) if i == j else (-m_sparse_19[i][j]) for j in range(19)] for i in range(19)],
-        strict_spd=False,
+
+    sp_entrywise_ok = (
+        len(m_sparse_19) == 19
+        and all(m_sparse_19[i][j] == m_sparse_expected[i][j] for i in range(19) for j in range(19))
     )
-    psd_bot_sp, _ = ldl_check_psd_or_spd(
-        [[(m_sparse_19[i][j] + 2 * eps) if i == j else m_sparse_19[i][j] for j in range(19)] for i in range(19)],
-        strict_spd=False,
+    sp_rank_computed = _exact_rational_matrix_rank(m_sparse_19)
+    c3_cosets = [c for c in sp_cosets if len(c) == 3]
+    if len(c3_cosets) != 1:
+        raise RuntimeError("EXPECTED_UNIQUE_SIZE3_COSET_IN_SPARSE19")
+    c3_0, c3_1, c3_2 = c3_cosets[0]
+    v_sp_max = tuple(F1 if i in (c3_0, c3_1, c3_2) else F0 for i in range(19))
+    v_sp_min = tuple(F1 if i == c3_0 else (FM1 if i == c3_1 else F0) for i in range(19))
+    lmax_sp_obs, lmin_sp_obs, hm_sp_19 = _certify_exact_extrema_and_harmonic_mean(
+        m_sparse_19, v_sp_max, v_sp_min, 2 * eps, -eps
     )
     nnz_sp = sum(1 for i in range(19) for j in range(19) if m_sparse_19[i][j] != F0)
+
+    # Mandatory fail-closed zero-matrix & rank-2 K_{1,7} star mutation negative controls
+    zero_bip_rejected = False
+    try:
+        _certify_exact_extrema_and_harmonic_mean(
+            [[F0 for _ in range(18)] for _ in range(18)], v_bip_max, v_bip_min, 9 * eps, -9 * eps
+        )
+    except RuntimeError:
+        zero_bip_rejected = True
+
+    zero_dense_rejected = False
+    try:
+        _certify_exact_extrema_and_harmonic_mean(
+            [[F0 for _ in range(19)] for _ in range(19)], v_dense_max, v_dense_min, 18 * eps, -eps
+        )
+    except RuntimeError:
+        zero_dense_rejected = True
+
+    m_sparse_zero = [[F0 for _ in range(19)] for _ in range(19)]
+    zero_sp_rank = _exact_rational_matrix_rank(m_sparse_zero)
+    zero_sp_extrema_rejected = False
+    try:
+        _certify_exact_extrema_and_harmonic_mean(
+            m_sparse_zero, v_sp_max, v_sp_min, 2 * eps, -eps
+        )
+    except RuntimeError:
+        zero_sp_extrema_rejected = True
+    zero_sp_rejected = (zero_sp_rank == 0 and m_sparse_zero != m_sparse_expected and zero_sp_extrema_rejected)
+
+    # Rank-2 star mutation K_{1,7} (+) 0_11 with edge weight eps/2 (14 nonzeros, rank 2, +-sqrt(7)*eps/2)
+    half_eps = fdiv(eps, 2)
+    m_sparse_star = [
+        [half_eps if ((i == 0 and 1 <= j <= 7) or (j == 0 and 1 <= i <= 7)) else F0 for j in range(19)]
+        for i in range(19)
+    ]
+    nnz_star = sum(1 for i in range(19) for j in range(19) if m_sparse_star[i][j] != F0)
+    star_sp_rank = _exact_rational_matrix_rank(m_sparse_star)
+    star_sp_extrema_rejected = False
+    try:
+        _certify_exact_extrema_and_harmonic_mean(
+            m_sparse_star, v_sp_max, v_sp_min, 2 * eps, -eps
+        )
+    except RuntimeError:
+        star_sp_extrema_rejected = True
+    star_sp_rejected = (
+        nnz_star == 14
+        and star_sp_rank == 2
+        and m_sparse_star != m_sparse_expected
+        and star_sp_extrema_rejected
+    )
+
+    mutation_controls_ok = (
+        zero_bip_rejected and zero_dense_rejected and zero_sp_rejected and star_sp_rejected
+    )
+    record_inner_witness(19 * 19 + 19 + 19 + 19 + 19 + 18 + 18)
     check(
+        mutation_controls_ok,
+        "thm15_zero_and_star_mutation_negative_controls_fail_closed_sparse11_dense19_bip18",
+        "structural_probe",
+    )
+
+    sparse11_and_controls_ok = (
         two_L_02 == g_shift
         and sp_coset_hist == {1: 8, 2: 4, 3: 1}
-        and sp_rank_exact == 11
+        and sp_entrywise_ok
+        and sp_rank_computed == 11
+        and sp_rank_computed == sp_rank_hist
         and nnz_sp == 14
-        and psd_top_sp and psd_bot_sp
+        and lmax_sp_obs == 2 * eps and lmin_sp_obs == -eps and hm_sp_19 == Fraction(2, 3) * eps
         and lmax_dense_obs == 18 * eps and lmin_dense_obs == -eps and hm_dense_19 == Fraction(18, 19) * eps
-        and lmax_bip_obs == 9 * eps and lmin_bip_obs == -9 * eps and hm_bip_18 == Fraction(9, 2) * eps,
+        and lmax_bip_obs == 9 * eps and lmin_bip_obs == -9 * eps and hm_bip_18 == Fraction(9, 2) * eps
+    )
+    check(
+        sparse11_and_controls_ok,
         "thm15_ldl_and_eigenvector_attainment_sparse11_dense19_bipartite18_controls",
     )
 
@@ -6078,7 +6169,7 @@ def run_module_9_harmonic_mean_and_boolean_tensor_fock():
     )
 
     records.append(
-        f"M9|COSET:{coset_hist}|TIGHT:79/2,237/4|SP11|DENSE:{lmax_dense_obs},{lmin_dense_obs},{hm_dense_19}|BIP18:{lmax_bip_obs},{lmin_bip_obs},{hm_bip_18}|PAR0_BOOL:7/24|DIMS:1,11,16,{dim_33_r0},35,233|Y24N24:OK|PARITY:3/4,N18R151,BP252_256_16_16"
+        f"M9|COSET:{coset_hist}|TIGHT:79/2,237/4|SP11:{sp_rank_computed},{lmax_sp_obs},{lmin_sp_obs},{hm_sp_19}|DENSE:{lmax_dense_obs},{lmin_dense_obs},{hm_dense_19}|BIP18:{lmax_bip_obs},{lmin_bip_obs},{hm_bip_18}|PAR0_BOOL:7/24|DIMS:1,11,16,{dim_33_r0},35,233|Y24N24:OK|PARITY:3/4,N18R151,BP252_256_16_16"
     )
     return {
         "n2_q3_coset_blocks_S1_S2": {1: coset_hist[1], 2: coset_hist[2]},
@@ -6086,9 +6177,11 @@ def run_module_9_harmonic_mean_and_boolean_tensor_fock():
         "noisy_par0_tightening_harmonic_vs_coarse_vol": str(ratio_vol_vs_hm),
         "noisy_par0_tightening_harmonic_vs_support_and_opnorm": (str(ratio_supp_vs_hm), str(ratio_op_vs_hm)),
         "pauli_Y_asymmetric_trace_lifting_both_orderings_caught": True,
+        "sparse11_computed_rank": sp_rank_computed,
+        "sparse11_observed_extrema_and_hm": (str(lmax_sp_obs), str(lmin_sp_obs), str(hm_sp_19)),
         "dense19_observed_extrema_and_hm": (str(lmax_dense_obs), str(lmin_dense_obs), str(hm_dense_19)),
         "bipartite18_observed_extrema_and_hm": (str(lmax_bip_obs), str(lmin_bip_obs), str(hm_bip_18)),
-        "sparse_coset_adj_rank11_and_zero_mutation_controls_verified": True,
+        "sparse11_entrywise_coset_and_zero_star_mutation_controls_ok": (sparse11_and_controls_ok and mutation_controls_ok),
         "boolean_par0_T1_tvd_n2_q3": str(tvd_par0_bool),
         "boolean_parity_T1_tvd_n2_q3": str(tvd_parity_n2_q3),
         "boolean_span_dims_q3_n2": (dim_23_r0, dim_23_r1, dim_23_r2),
@@ -6255,6 +6348,8 @@ def run_module_10_sublinear_prime_pigeonhole_and_nonlinear():
     )
 
     # Theorem 7 (Part 1): Minimal-Zero-Sum / Davenport Upper Bound R_q(d(q-2)+1) <= (q-1)^d + 1
+    pts_2_3 = (((0, 0), 2), ((1, 1), 2), ((2, 2), 2))
+    pts_3_3 = (((1, 1, 1), 2), ((1, 2, 2), 2), ((2, 1, 2), 2), ((2, 2, 1), 2), ((0, 0, 0), 1))
     dav_summary = {}
     for q_d, d_d in ((3, 2), (3, 3), (3, 4), (5, 2), (5, 3), (7, 2)):
         m_d = q_d - 1
@@ -6280,8 +6375,22 @@ def run_module_10_sublinear_prime_pigeonhole_and_nonlinear():
         bp_ub = _exact_block_product_ub(q_d, n_d)
         extra_ok = True
         if q_d == 3 and d_d == 4:
-            # At (q=3, d=4, n=5): Davenport gives 17 < 18 (block-product), while tensoring (3+2) gives 5*3 = 15 < 17
-            extra_ok = (q_cnt == 17 and bp_ub == 18 and 5 * 3 == 15 and 15 < q_cnt < bp_ub)
+            # At (q=3, d=4, n=5): Davenport gives 17 < 18 (block-product); construct and meter
+            # the genuine 15-term 5-variable tensor decomposition (3+2) across all 32 basis tables
+            pts_5_3 = tuple((z1 + z2, (c1 * c2) % 3) for z1, c1 in pts_3_3 for z2, c2 in pts_2_3)
+            distinct_pts_5_3 = len({z for z, _ in pts_5_3})
+            chi_5 = tuple(1 if (popcount(x) & 1) == 0 else -1 for x in range(32))
+            dav5_ok = (len(pts_5_3) == 15 and distinct_pts_5_3 == 15)
+            if dav5_ok:
+                for x_b in range(32):
+                    tbl_5 = tuple(1 if i == x_b else 0 for i in range(32))
+                    orc_5 = TrackedMLEOracle(tbl_5, 5, 3)
+                    est_5 = sum(c * orc_5.query(z) for z, c in pts_5_3) % 3
+                    if len(orc_5.queries) != 15 or est_5 != (chi_5[x_b] % 3):
+                        dav5_ok = False
+                        break
+            record_inner_witness(32 * 15)
+            extra_ok = (q_cnt == 17 and bp_ub == 18 and dav5_ok and len(pts_5_3) < q_cnt < bp_ub)
         check(
             n_d == d_d * (q_d - 2) + 1 and min_zs_ok and full_zero and q_cnt <= bp_ub
             and (d_d != 2 or q_cnt < bp_ub) and extra_ok,
@@ -6291,7 +6400,6 @@ def run_module_10_sublinear_prime_pigeonhole_and_nonlinear():
         record_inner_witness((1 << n_d) - 1)
         dav_summary[f"q{q_d}_d{d_d}_n{n_d}"] = (q_cnt, bp_ub)
 
-    pts_3_3 = (((1, 1, 1), 2), ((1, 2, 2), 2), ((2, 1, 2), 2), ((2, 2, 1), 2), ((0, 0, 0), 1))
     pts_6_3 = tuple((z1 + z2, (c1 * c2) % 3) for z1, c1 in pts_3_3 for z2, c2 in pts_3_3)
     chi_6 = tuple(1 if (popcount(x) & 1) == 0 else -1 for x in range(64))
     dav6_ok = True
