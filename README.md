@@ -1,6 +1,6 @@
 # Exact Algebrization Boundaries of Gap-Forrelation and Bosonic Tensor-Fock Rank Compression for Adaptive Quantum Queries
 
-**Author:** Daniel Fredriksen (Quantyra Inc., ORCID [0009-0002-9123-7435](https://orcid.org/0009-0002-9123-7435)) · **Version:** `2.0.0` (December 22, 2026; `v2.0.0` version DOI pending archival) · [Manuscript](manuscript.pdf) (79 pages) · [LaTeX source](manuscript.tex) · [Prospective Lean plan](lean-certification-plan.md) · Supersedes `v1.0.0` DOI: [10.5281/zenodo.25490585](https://doi.org/10.5281/zenodo.25490585) (Concept DOI: [10.5281/zenodo.25490584](https://doi.org/10.5281/zenodo.25490584))
+**Author:** Daniel Fredriksen (Quantyra Inc., ORCID [0009-0002-9123-7435](https://orcid.org/0009-0002-9123-7435)) · **Version:** `2.0.0` (December 22, 2026; `v2.0.0` version DOI pending archival) · [Manuscript](manuscript.pdf) (79 pages) · [LaTeX source](manuscript.tex) · [Prospective Lean plan](lean-certification-plan.md) · Supersedes `v1.0.0` DOI: [10.5281/zenodo.25490585](https://doi.org/10.5281/zenodo.25490585) (Concept DOI: [10.5281/zenodo.25490584](https://doi.org/10.5281/zenodo.25490584)) · DOI: [10.5281/zenodo.25531502](https://doi.org/10.5281/zenodo.25531502)
 
 ## What Is New in Version 2.0.0
 
@@ -78,6 +78,10 @@ $env:SOURCE_DATE_EPOCH="1797811200"; tectonic manuscript.tex
 
 - **Version `2.0.0` (current pre-archive snapshot):** `v2.0.0` version DOI pending archival under Concept DOI [10.5281/zenodo.25490584](https://doi.org/10.5281/zenodo.25490584).
 - **Version `1.0.0` (superseded prior release):** Zenodo Version DOI [10.5281/zenodo.25490585](https://doi.org/10.5281/zenodo.25490585) (Concept DOI [10.5281/zenodo.25490584](https://doi.org/10.5281/zenodo.25490584), release commit `6d9fb73b7275`).
+
+## Review Evidence
+
+Version `2.0.0` archives Zenodo DOI [10.5281/zenodo.25531502](https://doi.org/10.5281/zenodo.25531502) (concept DOI [10.5281/zenodo.25490584](https://doi.org/10.5281/zenodo.25490584); superseding `v1.0.0` at [10.5281/zenodo.25490585](https://doi.org/10.5281/zenodo.25490585)) over certified mathematical snapshot `ead4167794dc`. Path-redacted provider-native `v2.0.0` Three-Lens review reports and receipts are included in [`review.md`](review.md), [`review-evidence.json`](review-evidence.json), and [`reviews/`](reviews/).
 
 ## License
 

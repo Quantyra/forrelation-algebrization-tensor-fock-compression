@@ -1,0 +1,119 @@
+{
+  "paper_slug": "forrelation-algebrization-tensor-fock-compression",
+  "version": "2.0.0",
+  "recorded_utc": "2026-12-22T14:49:10.257781+00:00",
+  "method": "Separate provider-native AI reviews on the exact final mathematical snapshot: AGY Gemini 4 Neon XHigh (execution, reproducibility, and packaging hygiene with live `python -O -u -B -W error verify.py` and isolated deterministic Tectonic rebuild), Anthropic Claude Opus 5.5 (line-by-line proofs and quantifiers), and Grok 4.7 (adversarial scope and web-verified primary literature), following initial Codex `gpt-6.3-astra` draft review. Agent review is not human peer review, Lean certification, or global novelty certification.",
+  "reviewed_mathematical_snapshot_commit": "ead4167794dcec1199db3e9990004a3ca07050f0",
+  "reviewed_source_files_sha256": {
+    ".zenodo.json": "24dc974296581ef3fd62b623936d04f2e79d82962aa8ecf1442ff2bb175d2f52",
+    "CITATION.cff": "329025b31ad3d3ae95e9a33872532b36a02d2566d40df0686cb4689376bdb53e",
+    "LICENSE": "9e5f1b3c610b9c2da5c313bf81d577a7d1acec686bdb0384edefa6df0f90cd94",
+    "README.md": "3fe966366de67cbfbbbab136a775293f4fc9260e61a53b46ffbd655b5463d46c",
+    "lean-certification-plan.md": "2e7d8626830749dd7d64cd4e3e4e71132bc6de1502e12c3fcdf498a55216157b",
+    "manuscript.pdf": "4f45f6b237fe12aa96395ca9c16aae5e095f09e59ade2851362b15433402bc76",
+    "manuscript.tex": "735162ce6482ace6f7174f0ad9fb512cb983d1ef54bca808a23cdbc8b2446879",
+    "verify.py": "7b80744308583297661fc0990e87eadbd7248b74edb3651645d431356fa6b189"
+  },
+  "root_commit_binding": "All core mathematical, executable, PDF, Lean-plan, and license files (`manuscript.tex`, `manuscript.pdf`, `verify.py`, `lean-certification-plan.md`, `LICENSE`) remain byte-for-byte identical to `reviewed_mathematical_snapshot_commit` in `v2.0.0`; only release version/DOI metadata (`CITATION.cff`, `.zenodo.json`, `README.md`) and review evidence (`review.md`, `review-evidence.json`, `reviews/`) were updated for public `v2.0.0` release.",
+  "initial_draft_review_astra63": {
+    "model": "gpt-6.3-astra (Codex CLI)",
+    "final_round": "round-07",
+    "verdict": "GO-WITH-NOTES",
+    "summary": "round-07 GO-WITH-NOTES (0 blocker, 0 major, 8 minor)",
+    "archived_report_sha256": {
+      "astra63-round-01.md": "7155fdb922df08499d547886f8d467f094616dd733e77293c8cf37c8071aa1fa",
+      "astra63-round-02.md": "6db7cad36f235f3fa05db0b41e575c23079d68402dcfbc1f9765dbc4f4517f97",
+      "astra63-round-03.md": "db19539737936331e92bd8b9eaf5c1de541c88544fc3b7eeda1d0e5563e77d53",
+      "astra63-round-04.md": "aea5407f3a17bdbc6a267107f3d22476da69968dc818df30247e75527e1567d1",
+      "astra63-round-05.md": "4ae0b655cfe04fd4e7858208752511f565eb25ab7790b93026fefcdb1c8a31d8",
+      "astra63-round-06.md": "1acd941717c55b84cc3eb263da90e8880cc142e2303ad2c732b581cf257b7bfa",
+      "astra63-round-07.md": "fd8cedf67de89e55a883a630fa5e631325807b6c55b12fb4c7832c4da830daee"
+    }
+  },
+  "reports": [
+    {
+      "role": "agy",
+      "round": "round-01",
+      "verdict": "GO-WITH-NOTES",
+      "blockers": 0,
+      "majors": 0,
+      "minors": 1,
+      "report": "reviews/agy-round-01.md",
+      "source_candidate_commit": "ead4167794dcec1199db3e9990004a3ca07050f0",
+      "matches_final_mathematical_snapshot": true,
+      "configured_model": "gemini-4-neon-xhigh",
+      "native_reported_model_usage_keys": [],
+      "original_report_sha256": "65f1629c96dddfdeedd0d8332fc11be53e78e2876b940c9ad0700977d5bfe9af",
+      "public_report_sha256": "b39deab3a7f84d3f3a9de2294117603b8516e650733d97d053f9205454ae7d98",
+      "prompt_sha256": "9b08570c793cbbf26c1aa41377b204849769ed41b71badfa06dc407d6b94b34b",
+      "exit_code": 0,
+      "start_utc": "2026-12-22T14:29:10.476133+00:00",
+      "end_utc": "2026-12-22T14:42:22.412549+00:00"
+    },
+    {
+      "role": "fable",
+      "round": "round-01",
+      "verdict": "GO-WITH-NOTES",
+      "blockers": 0,
+      "majors": 0,
+      "minors": 9,
+      "report": "reviews/fable-round-01.md",
+      "source_candidate_commit": "ead4167794dcec1199db3e9990004a3ca07050f0",
+      "matches_final_mathematical_snapshot": true,
+      "configured_model": "claude (opus, effort=high)",
+      "native_reported_model_usage_keys": [
+        "claude-opus-5-5"
+      ],
+      "original_report_sha256": "1d0a81267851e82f345d79da476c8e13e4bf332eeb9b18dcdf19d4b74c5af6ee",
+      "public_report_sha256": "220a4e0eb1355a89b6c09a86274748bd96002ce7b755775cd4812895fb1c0836",
+      "prompt_sha256": "7df23f74fd83caceaf2e90141dcb90cc8c3b82d15f2c2e9fb704e0950525f933",
+      "exit_code": 0,
+      "start_utc": "2026-12-22T14:29:16.517227+00:00",
+      "end_utc": "2026-12-22T14:47:58.629795+00:00"
+    },
+    {
+      "role": "grok",
+      "round": "round-01",
+      "verdict": "GO-WITH-NOTES",
+      "blockers": 0,
+      "majors": 0,
+      "minors": 2,
+      "report": "reviews/grok-round-01.md",
+      "source_candidate_commit": "ead4167794dcec1199db3e9990004a3ca07050f0",
+      "matches_final_mathematical_snapshot": true,
+      "configured_model": "grok-4.7 (effort=medium)",
+      "native_reported_model_usage_keys": [
+        "grok-4.7-build"
+      ],
+      "original_report_sha256": "214002ef54d4436a88c933e106b3abeefae94a6a6a09be614e7e737bedaf1496",
+      "public_report_sha256": "763d606f39e2565d840b7d2b40d4d67ce0ecc310c900fd5454284c78a59b8bc5",
+      "prompt_sha256": "28892797ebc81a7b81b209cf9a9cd27233e68def22886132249240fac310b470",
+      "exit_code": 0,
+      "start_utc": "2026-12-22T14:29:22.354294+00:00",
+      "end_utc": "2026-12-22T14:35:19.319637+00:00"
+    }
+  ],
+  "ordinary_BPP_vs_BQP": "STRICTLY_OPEN",
+  "formal_status": "Informal AI-assisted mathematical preprint with executable pure-Python checks; no Lean formalization or external human peer review.",
+  "clock": "Manuscript SOURCE_DATE_EPOCH=1797811200 corresponds to 2026-12-21T00:00:00Z.",
+  "reserved_doi": "10.5281/zenodo.25531502",
+  "concept_doi": "10.5281/zenodo.25490584",
+  "supersedes_version_doi": "10.5281/zenodo.25490585",
+  "release_metadata_delta": {
+    "core_mathematical_files_unchanged": true,
+    "unchanged_core_files_sha256": {
+      "manuscript.tex": "735162ce6482ace6f7174f0ad9fb512cb983d1ef54bca808a23cdbc8b2446879",
+      "manuscript.pdf": "4f45f6b237fe12aa96395ca9c16aae5e095f09e59ade2851362b15433402bc76",
+      "verify.py": "7b80744308583297661fc0990e87eadbd7248b74edb3651645d431356fa6b189",
+      "lean-certification-plan.md": "2e7d8626830749dd7d64cd4e3e4e71132bc6de1502e12c3fcdf498a55216157b",
+      "LICENSE": "9e5f1b3c610b9c2da5c313bf81d577a7d1acec686bdb0384edefa6df0f90cd94"
+    },
+    "metadata_only_files_updated_for_release": [
+      "CITATION.cff",
+      ".zenodo.json",
+      "README.md",
+      "review.md",
+      "review-evidence.json"
+    ]
+  }
+}
