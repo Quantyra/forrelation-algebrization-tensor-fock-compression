@@ -1,15 +1,17 @@
 #!/usr/bin/env python3
 """Exact Zero-Float Verifier for:
 Exact Algebrization Boundaries of Gap-Forrelation and Bosonic Tensor-Fock
-Rank Compression for Adaptive Quantum Queries (Version 1.0.0).
+Rank Compression for Adaptive Quantum Queries (Version 2.0.0).
 
 Pure Python 3 standard-library verifier running 100% in exact int and Fraction
 arithmetic (with exact finite-field F_q, extension-field F_9 = F_3[i]/(i^2+1),
-and prime cyclotomic ring Z[zeta_q] = Z[X]/(1 + X + ... + X^{q-1}) primitives).
-Zero external packages, zero float or complex literals or calls, zero ast.Div (/),
-zero ast.Pow (**) or pow(), and zero bare assert statements. Module M0 performs
-a source-specific AST and recursive dis bytecode self-audit across optimize=0
-and optimize=1 alongside synthetic positive controls and algebraic core controls.
+prime cyclotomic ring Z[zeta_q] = Z[X]/(1 + X + ... + X^{q-1}), cyclotomic
+field Q(zeta_3), rational LDL^T, Faddeev-LeVerrier, Walsh-Hadamard, and CRT
+primitives). Zero external packages, zero float or complex literals or calls,
+zero ast.Div (/), zero ast.Pow (**) or pow(), and zero bare assert statements.
+Module M0 performs a source-specific AST and recursive dis bytecode self-audit
+across optimize=0 and optimize=1 alongside synthetic positive controls and
+algebraic core controls.
 
 Module Map (mirroring manuscript Sections 2--5):
   - M0: Source AST + recursive bytecode self-audit & exact algebraic primitives
@@ -37,19 +39,38 @@ Module Map (mirroring manuscript Sections 2--5):
   - M8: 27-class SCC-condensation inclusion graph, naive QCMA substitution
         counterexample, amplified Hoeffding threshold-bisection estimator,
         R_par = 27 parallel repetition, & coordinated 3-copy private-coin DP
+  - M9: Harmonic-mean eigenvalue & operator-norm Tensor-Fock compression
+        (Q(zeta_3) Pauli-Y transpose audit, coset-block tightening, rank-11
+        sparse & 18x18 bipartite dense controls, disjoint-support QCMA), plus
+        Boolean-prior {0,1}^N Gram kernel, dual-certified character-span dims,
+        disjoint (Y_24, N_24) zero-TD pair, & Boolean Parity amplified-QCMA LB
+  - M10: 6-line Pigeonhole-Projection recurrence & piecewise/universal bounds
+         collapsing the sublinear-prime linear-query frontier to Omega(n/log n)
+         <= q = o(n), Davenport minimal-zero-sum upper bounds, & exhaustive
+         deterministic nonlinear/adaptive single-prime dichotomy at q = 3
+  - M11: Non-affine (16, 6, 2) Hadamard difference-set (bent) Spectral
+         Forrelation (universal reversible (1, 1)-quantum-point zero TD,
+         GL(4, F_2) transitivity + Hadamard intertwining across all 78,400
+         pairs on 6-dim compression, & Isotropic-2-Plane non-Boolean leakage)
+  - M12: Exponential failure of coordinate-order randomization on block-product
+         Maiorana-McFarland (4/4/4/4 contingency table, S_8 exact 9/70, sharper
+         (1/2)^r tails, r=4 boundary witness) & finite 0/n! easy-order single
+         functions including exhaustive 10! = 3,628,800 subset-DP at n = 10
 
 Epistemic Scope:
   - formal_coverage = 0 (informal AI-assisted mathematical preprint backed by
     exact zero-float finite executable assertions; no Lean/Coq kernel proof).
   - Ordinary total-language BPP vs. BQP remains strictly open.
   - Unconditional BQP <= dIP remains strictly open.
-  - General nonlinear adaptive single-small-prime BQP^O not<= BPP^{O~_q} and
-    general adaptive 3-fold Forrelation BQP^O not<= BPP^{O~} remain open.
+  - Residual linear-query prime window Omega(n/log n) <= q = o(n), general
+    bounded-error nonlinear adaptive single-small-prime BQP^O not<= BPP^{O~_q},
+    and general adaptive 3-fold Forrelation BQP^O not<= BPP^{O~} remain open.
   - Unconditional algebrizing QMA^O not<= QCMA^{O~} remains strictly open.
 """
 
 import ast
 import dis
+import itertools
 import sys
 import types
 from fractions import Fraction
@@ -64,10 +85,11 @@ PREPRINT_METADATA = {
         "Exact Algebrization Boundaries of Gap-Forrelation and Bosonic "
         "Tensor-Fock Rank Compression for Adaptive Quantum Queries"
     ),
-    "version": "1.0.0",
+    "version": "2.0.0",
     "formal_coverage": 0,
     "ordinary_bpp_vs_bqp": "STRICTLY_OPEN",
     "unconditional_bqp_in_dip": "STRICTLY_OPEN",
+    "linear_prime_residual_window": "Omega(n/log n) <= q = o(n) STRICTLY_OPEN",
     "single_small_prime_adaptive_bpp_separation": "STRICTLY_OPEN",
     "three_fold_large_field_adaptive_bpp_separation": "STRICTLY_OPEN",
     "algebrizing_qma_vs_qcma_status": "STRICTLY_OPEN",
@@ -78,6 +100,7 @@ ALLOWED_PLAIN_IMPORTS = frozenset((
     "dis",
     "fractions",
     "hashlib",
+    "itertools",
     "os.path",
     "sys",
     "time",
@@ -328,6 +351,11 @@ def fmt_ms(elapsed_ns):
     return f"{whole_ms}.{frac_us:03d} ms"
 
 
+def popcount(x):
+    """Exact integer Hamming weight (bit_count)."""
+    return x.bit_count()
+
+
 def bit_parity(x):
     """Exact popcount mod 2."""
     return x.bit_count() & 1
@@ -550,18 +578,21 @@ def mobius_map_fq(r_j, q):
 class TrackedMLEOracle:
     """Metered multilinear-extension oracle over F_q counting exact query volume."""
 
-    def __init__(self, table, n, q, name):
+    def __init__(self, table, n, q, name=""):
         self.table = tuple(v % q for v in table)
         self.n = n
         self.q = q
         self.name = name
         self.query_count = 0
+        self.queries = []
 
     def query(self, pt):
         if len(pt) != self.n:
             raise RuntimeError("ORACLE_QUERY_DIM_MISMATCH")
+        zt = tuple(v % self.q for v in pt)
         self.query_count += 1
-        return eval_mle_mod_q(self.table, pt, self.q)
+        self.queries.append(zt)
+        return eval_mle_mod_q(self.table, zt, self.q)
 
 
 def eval_sg_via_mobius_oracle(g_oracle, pt):
@@ -877,6 +908,107 @@ def cyc_conj(a, q):
     return tuple(tmp[i] - c_top for i in range(deg))
 
 
+# --- Exact Cyclotomic Field Q(zeta_3) = Q[w] / (w^2 + w + 1) over Fraction pairs ---
+
+QZ3_ZERO = (F0, F0)
+QZ3_ONE = (F1, F0)
+
+
+def qz3_from_frac(f):
+    return (f if type(f) is Fraction else Fraction(f, 1), F0)
+
+
+def qz3_pow_w(e):
+    r = e % 3
+    if r == 0:
+        return (F1, F0)
+    if r == 1:
+        return (F0, F1)
+    return (FM1, FM1)
+
+
+def qz3_add(x, y):
+    return (x[0] + y[0], x[1] + y[1])
+
+
+def qz3_sub(x, y):
+    return (x[0] - y[0], x[1] - y[1])
+
+
+def qz3_mul(x, y):
+    a, b = x
+    c, d = y
+    return (a * c - b * d, a * d + b * c - b * d)
+
+
+def qz3_conj(x):
+    a, b = x
+    return (a - b, -b)
+
+
+def qz3_norm_sq(x):
+    a, b = x
+    return a * a - a * b + b * b
+
+
+def qz3_inv(x):
+    a, b = x
+    n2 = a * a - a * b + b * b
+    if n2 == F0:
+        raise ZeroDivisionError("qz3_inv of zero")
+    return (fdiv(a - b, n2), fdiv(-b, n2))
+
+
+def qz3_scale_frac(x, f):
+    return (x[0] * f, x[1] * f)
+
+
+def build_rank_balls_fq(n, q, max_rank):
+    """Exact BFS enumeration of Tensor-Fock rank balls S_0^ML .. S_{max_rank}^ML in F_q^{2^n}."""
+    n_len = 1 << n
+    zero = (0,) * n_len
+    r1_set = set()
+    for z in itertools.product(range(q), repeat=n):
+        lv = ml_tensor_vec(z, q)
+        for c in range(1, q):
+            r1_set.add(tuple((c * v) % q for v in lv))
+    balls = [frozenset((zero,))]
+    cur = {zero}
+    for _ in range(1, max_rank + 1):
+        nxt = set(cur)
+        for d in cur:
+            for e in r1_set:
+                nxt.add(tuple((d[i] + e[i]) % q for i in range(n_len)))
+        balls.append(frozenset(nxt))
+        cur = nxt
+    return balls
+
+
+def char_poly_faddeev_int(mat):
+    """Exact integer characteristic polynomial det(lam*I - M) = sum_{k=0}^m c_k lam^{m-k}."""
+    m = len(mat)
+    c = [1]
+    B = [[1 if i == j else 0 for j in range(m)] for i in range(m)]
+    for k in range(1, m + 1):
+        MB = [[sum(mat[i][t] * B[t][j] for t in range(m)) for j in range(m)] for i in range(m)]
+        tr = sum(MB[i][i] for i in range(m))
+        if tr % k != 0:
+            raise RuntimeError("Faddeev-LeVerrier divisibility invariant violated")
+        ck = -(tr // k)
+        c.append(ck)
+        B = [[MB[i][j] + (ck if i == j else 0) for j in range(m)] for i in range(m)]
+    return tuple(c)
+
+
+def poly_mul_int(a, b):
+    """Exact integer univariate polynomial product."""
+    res = [0] * (len(a) + len(b) - 1)
+    for i, x in enumerate(a):
+        for j, y in enumerate(b):
+            res[i + j] += x * y
+    return tuple(res)
+
+
 def linear_subspace_from_basis(basis_vecs):
     """Generate the F_2 linear span of basis_vecs."""
     span = [0]
@@ -1118,6 +1250,14 @@ def run_module_0_self_audit():
             if cyc_mul(ze, cyc_conj(ze, q_c), q_c) != cyc_int(1, q_c):
                 unit_ok = False
         check(s_cyc == cyc_zero(q_c) and unit_ok, f"prim_cyclotomic_Z_zeta_{q_c}_exact", cat0)
+    check(
+        qz3_mul((Fraction(2, 1), Fraction(3, 1)), qz3_inv((Fraction(2, 1), Fraction(3, 1)))) == QZ3_ONE
+        and qz3_norm_sq(qz3_pow_w(1)) == F1,
+        "prim_qz3_field_exact",
+        cat0,
+    )
+    cp_j3 = char_poly_faddeev_int([[0, 1, 1], [1, 0, 1], [1, 1, 0]])
+    check(cp_j3 == (1, 0, -3, -2), "prim_faddeev_j3_minus_i3_exact", cat0)
 
     return {
         "source_sha256": src_sha256,
@@ -1360,7 +1500,7 @@ def run_module_1_mobius_walsh_sumcheck():
         bertrand_witnesses[n_b] = q_found
     check(
         len(bertrand_witnesses) == 6 and bertrand_witnesses[3] == 47,
-        "thm2_bertrand_compatible_prime_interval_all_n1_to_6",
+        "thm4_bertrand_compatible_prime_interval_all_n1_to_6",
     )
 
     f4_nonbent = list(bent4)
@@ -2556,7 +2696,7 @@ def run_module_4_three_and_four_fold_forrelation():
                 raise RuntimeError("PARTIAL_PARSEVAL_IDENTITY_MISMATCH")
             pp_nodes_ok += 1
     record_inner_witness(pp_nodes_ok)
-    check(pp_nodes_ok == 31, "thm6_partial_parseval_identity_metered_exact_all_31_nodes_n4")
+    check(pp_nodes_ok == 31, "thm8_partial_parseval_identity_metered_exact_all_31_nodes_n4")
 
     spike_crush = {}
     for n_sp, q_sp in ((4, 37), (6, 131), (8, 521)):
@@ -2590,10 +2730,11 @@ def run_module_4_three_and_four_fold_forrelation():
             var_unif == Fraction(N_sp - 1, 1)
             and active == [(0,) * n_sp]
             and phi_heavy == mean_sp
+            and orc_sp.query_count == 3 * n_sp + 1
             and orc_g_sp.query_count == 1
-            and tot_sp_q == orc_sp.query_count + 1
+            and tot_sp_q == 3 * n_sp + 2
             and tot_sp_q <= 4 * n_sp,
-            f"thm6_hybrid_km_crushes_single_spike_var_{N_sp - 1}_to_0_n{n_sp}",
+            f"thm8_hybrid_km_crushes_single_spike_var_{N_sp - 1}_to_0_n{n_sp}",
         )
         spike_crush[n_sp] = (int(var_unif), 0, orc_sp.query_count, orc_g_sp.query_count, tot_sp_q)
 
@@ -2633,7 +2774,7 @@ def run_module_4_three_and_four_fold_forrelation():
         phi3_4sp_rec += Fraction(wf_rec * g6_4sp[y_int] * wf_rec, 64 * 64)
     check(
         len(nz_4sp) == 4 and found_4 == nz_4sp and phi3_4sp_rec == phi3_4sp_true,
-        "thm6_4sparse_n6_exact_km_heavy_hitter_recovery_zero_residual_error",
+        "thm8_4sparse_n6_exact_km_heavy_hitter_recovery_zero_residual_error",
     )
 
     for n_fl in (4, 6, 8):
@@ -2648,7 +2789,7 @@ def run_module_4_three_and_four_fold_forrelation():
         s2_fl = fdiv(sum((v * v for v in y3_fl), F0), N_fl)
         check(
             s2_fl == F1 and (s2_fl - m_fl * m_fl) == F1 - m_fl * m_fl,
-            f"thm6_flat_bent_3fold_universal_var_le_1_n{n_fl}",
+            f"thm8_flat_bent_3fold_universal_var_le_1_n{n_fl}",
         )
 
     sub_semispiked = {}
@@ -2730,7 +2871,7 @@ def run_module_4_three_and_four_fold_forrelation():
             and x_case_moments["bal_no"] == ("0", "1")
             and x_case_moments["gen"] == want_gen_moments
             and all_pref_zero_var,
-            f"thm6_subspace_semispiked_n{n_s}_general_var_all_depths_and_X_all_4_cases",
+            f"thm8_subspace_semispiked_n{n_s}_general_var_all_depths_and_X_all_4_cases",
         )
         sub_semispiked[n_s] = (int(var_sub), str(want_mass), x_case_moments)
 
@@ -2779,9 +2920,9 @@ def run_module_4_three_and_four_fold_forrelation():
         ):
             non_id_sub_ok = False
         record_inner_witness(m_s * M_s)
-    check(non_id_sub_ok, "thm6_subspace_semispiked_non_identity_A_all_depths_n4_n8")
+    check(non_id_sub_ok, "thm8_subspace_semispiked_non_identity_A_all_depths_n4_n8")
 
-    # Theorem 7: Maiorana-McFarland fixed-prefix independent-uniform-suffix obstruction
+    # Theorem 9: Maiorana-McFarland fixed-prefix independent-uniform-suffix obstruction
     mm_summary = {}
     for r_m in (1, 2, 3):
         n_m = 4 * r_m
@@ -2831,7 +2972,7 @@ def run_module_4_three_and_four_fold_forrelation():
             and mean_n == F0
             and var_n == Fraction(1 << (2 * r_m), 1)
             and all_u_ok,
-            f"thm7_maiorana_mcfarland_obstruction_all_{R_m}_prefixes_n{n_m}_r{r_m}",
+            f"thm9_maiorana_mcfarland_obstruction_all_{R_m}_prefixes_n{n_m}_r{r_m}",
         )
         record_inner_witness(N_m)
         mm_summary[n_m] = {
@@ -2859,12 +3000,12 @@ def run_module_4_three_and_four_fold_forrelation():
     record_inner_witness(16)
     check(
         all16_rev_ok,
-        "thm7_scope_ctrl_reversed_coord_order_zero_var_all_16_prefixes_n8",
+        "thm9_scope_ctrl_reversed_coord_order_zero_var_all_16_prefixes_n8",
         "structural_probe",
     )
 
-    # Theorem 8: 3-fold degree-3 IP^{O~} sumcheck & universal 4-fold second-moment identity
-    check(is_prime_int(521) and 521 > 512, "thm8_prime_521_valid_for_3fold_n4")
+    # Theorem 11: 3-fold degree-3 IP^{O~} sumcheck & universal 4-fold second-moment identity
+    check(is_prime_int(521) and 521 > 512, "thm11_prime_521_valid_for_3fold_n4")
     f4_mm = _build_maiorana_mcfarland_semispiked_pm1(1)
     g4_yes = (1,) * 16
     g4_no = tuple(-1 if ((y >> 1) & 1) else 1 for y in range(16))
@@ -2876,7 +3017,7 @@ def run_module_4_three_and_four_fold_forrelation():
         res_h = run_3fold_forrelation_sumcheck(f4_mm, g_cur, f4_mm, 4, 521, z_cur % 521, ch4)
         check(
             res_h["accepted"] and res_h["rounds_completed"] == 4 and res_h["queries"] == (1, 1, 1),
-            f"thm8_3fold_sumcheck_honest_{lbl3}_4rounds_3queries",
+            f"thm11_3fold_sumcheck_honest_{lbl3}_4rounds_3queries",
         )
         for bad_r in (1, 2, 3, 4):
             res_c = run_3fold_forrelation_sumcheck(f4_mm, g_cur, f4_mm, 4, 521, z_cur % 521, ch4, cheat_round=bad_r)
@@ -2886,7 +3027,7 @@ def run_module_4_three_and_four_fold_forrelation():
                 (not res_c["accepted"])
                 and res_c["rounds_completed"] == want_rnd
                 and res_c["queries"] == want_q,
-                f"thm8_3fold_sumcheck_cheat_{lbl3}_r{bad_r}_rejected_with_exact_queries",
+                f"thm11_3fold_sumcheck_cheat_{lbl3}_r{bad_r}_rejected_with_exact_queries",
             )
 
     var_4fold = {}
@@ -2919,7 +3060,7 @@ def run_module_4_three_and_four_fold_forrelation():
             and e_y4_nb_sq == Fraction(N_4f, 1)
             and v4_exact == Fraction(N_4f, 1) - phi4_sq
             and v4_exact >= Fraction(N_4f - 1, 1),
-            f"thm8_4fold_universal_second_moment_2pown_bent_and_nonbent_n{n_4f}",
+            f"thm11_4fold_universal_second_moment_2pown_bent_and_nonbent_n{n_4f}",
         )
         var_4fold[n_4f] = str(v4_exact)
 
@@ -2946,7 +3087,7 @@ def run_module_5_bosonic_tensor_fock():
     records = []
 
     all_A_n2_q3 = gen_cartesian_pow((0, 1, 2), 4)
-    check(len(all_A_n2_q3) == 81, "thm9_n2_q3_oracle_space_81")
+    check(len(all_A_n2_q3) == 81, "thm12_n2_q3_oracle_space_81")
 
     def _verify_dual_shift_cyc(n_v, q_v, test_triples):
         N_v = 1 << n_v
@@ -2974,14 +3115,14 @@ def run_module_5_bosonic_tensor_fock():
         ((0, 2), 1, (2, 1, 0, 2)),
         ((1, 0), 2, (1, 2, 2, 0)),
     )
-    check(_verify_dual_shift_cyc(2, 3, triples_q3), "thm9_exact_Z_zeta3_dual_shift_identity_all_81_oracles")
+    check(_verify_dual_shift_cyc(2, 3, triples_q3), "thm12_exact_Z_zeta3_dual_shift_identity_all_81_oracles")
     record_inner_witness(len(triples_q3) * 81)
 
     triples_q5 = (
         ((2, 3), 2, (0, 0, 0, 0)),
         ((4, 2), 3, (1, 2, 3, 4)),
     )
-    check(_verify_dual_shift_cyc(2, 5, triples_q5), "thm9_exact_Z_zeta5_dual_shift_identity_all_625_oracles")
+    check(_verify_dual_shift_cyc(2, 5, triples_q5), "thm12_exact_Z_zeta5_dual_shift_identity_all_625_oracles")
     record_inner_witness(len(triples_q5) * 625)
 
     supp_ok = True
@@ -2997,7 +3138,7 @@ def run_module_5_bosonic_tensor_fock():
         if not supp_ok:
             break
     record_inner_witness(9 + 27 + 81 + 25 + 125)
-    check(supp_ok, "thm9_exact_point_fock_occupation_2powk_and_unit_sum_n2_3_4")
+    check(supp_ok, "thm12_exact_point_fock_occupation_2powk_and_unit_sum_n2_3_4")
 
     rank_stats = {}
     for n_r, q_r in ((1, 3), (2, 3), (3, 3), (2, 5)):
@@ -3008,7 +3149,7 @@ def run_module_5_bosonic_tensor_fock():
             for c_sc in range(1, q_r):
                 S1.add(tuple((c_sc * x) % q_r for x in vec))
         want_s1 = 1 + (q_r - 1) * int_pow(q_r, n_r)
-        check(len(S1) == want_s1, f"thm10_exact_S1_size_formula_n{n_r}_q{q_r}")
+        check(len(S1) == want_s1, f"thm13_exact_S1_size_formula_n{n_r}_q{q_r}")
         rank_stats[f"n{n_r}_q{q_r}"] = {"S1": len(S1), "ambient": int_pow(q_r, N_r)}
 
         if q_r == 3:
@@ -3022,7 +3163,7 @@ def run_module_5_bosonic_tensor_fock():
             if n_r == 1:
                 check(
                     len(S2) == 9 and (par_vec not in S1) and (par_vec in S2),
-                    "thm10_n1_q3_exact_rank_ML_parity_eq_2",
+                    "thm13_n1_q3_exact_rank_ML_parity_eq_2",
                 )
             elif n_r == 2:
                 l22 = ml_tensor_vec((2, 2), 3)
@@ -3035,7 +3176,7 @@ def run_module_5_bosonic_tensor_fock():
                     len(S2) == 79
                     and outside_s2 == {par_vec, neg_par}
                     and sum3 == par_vec,
-                    "thm10_n2_q3_exact_S2_79_and_rank_ML_parity_eq_3",
+                    "thm13_n2_q3_exact_S2_79_and_rank_ML_parity_eq_3",
                 )
             elif n_r == 3:
                 S3 = set(S2)
@@ -3076,7 +3217,7 @@ def run_module_5_bosonic_tensor_fock():
                     and (par_vec not in S3)
                     and (not in_s4)
                     and tuple(acc5) == par_vec,
-                    "thm10_n3_q3_exact_S4_6559_and_rank_ML_parity_eq_5_exceeds_2T_for_T2",
+                    "thm13_n3_q3_exact_S4_6559_and_rank_ML_parity_eq_5_exceeds_2T_for_T2",
                 )
                 rank_stats["n3_q3"]["S3"] = len(S3)
                 rank_stats["n3_q3"]["S4"] = s4_size_n3
@@ -3135,7 +3276,7 @@ def run_module_5_bosonic_tensor_fock():
             char_match_79 = False
             break
     record_inner_witness(len(s2_n2))
-    check(len(s2_n2) == 79 and char_match_79, "thm11_characteristic_fn_matches_all_79_rank_le2_modes")
+    check(len(s2_n2) == 79 and char_match_79, "thm14_characteristic_fn_matches_all_79_rank_le2_modes")
 
     l22 = ml_tensor_vec((2, 2), 3)
     l01 = ml_tensor_vec((0, 1), 3)
@@ -3368,7 +3509,7 @@ def run_module_6_spectral_forrelation_sumcheck_and_inversion():
         and tr4_no[0] == F1
         and certify_lambda_max_lt(K4_no, Fraction(11, 20))
         and tr4_no[3] < fpow(Fraction(3, 5), 4),
-        "thm12_n4_yes_eq1_vs_sizematched_no_ldl_and_schatten4",
+        "thm18_n4_yes_eq1_vs_sizematched_no_ldl_and_schatten4",
     )
 
     V5 = linear_subspace_from_basis([0b10000, 0b01000, 0b00100])
@@ -3384,7 +3525,7 @@ def run_module_6_spectral_forrelation_sumcheck_and_inversion():
         and tr5_no[0] == F1
         and certify_lambda_max_lt(K5_no, Fraction(1, 2))
         and tr5_no[3] < fpow(Fraction(1, 2), 4) * 4,
-        "thm12_n5_yes_eq1_vs_sizematched_no_ldl_lt_half",
+        "thm18_n5_yes_eq1_vs_sizematched_no_ldl_lt_half",
     )
 
     V6 = linear_subspace_from_basis([0b100000, 0b010000, 0b001000])
@@ -3396,7 +3537,7 @@ def run_module_6_spectral_forrelation_sumcheck_and_inversion():
     check(
         (not is_affine_subspace_f2(A6_ns8)) and (not is_affine_subspace_f2(B6_ns8))
         and (not is_affine_subspace_f2(A6_ns9)) and (not is_affine_subspace_f2(B6_ns9)),
-        "thm12_n6_perturbed_yes_pairs_certified_non_affine",
+        "thm18_n6_perturbed_yes_pairs_certified_non_affine",
     )
     K6_ns8, A6_ns8_ord = build_spectral_forrelation_restricted_K(A6_ns8, B6_ns8, 6)
     vec_ns8 = [F1 if x in V6 else F0 for x in A6_ns8_ord]
@@ -3406,14 +3547,17 @@ def run_module_6_spectral_forrelation_sumcheck_and_inversion():
         and ray_ns8 > Fraction(49, 64)
         and ray_ns8 > Fraction(3, 4)
         and certify_lambda_max_lt(K6_ns8, F1),
-        "thm12_n6_nonsubgroup_delocalized_yes8_rayleigh_43_56_gt_3_4_and_lt_1",
+        "thm18_n6_nonsubgroup_delocalized_yes8_rayleigh_43_56_gt_3_4_and_lt_1",
     )
     K6_ns9, A6_ns9_ord = build_spectral_forrelation_restricted_K(A6_ns9, B6_ns9, 6)
     vec_ns9 = [F1 if x in V6 else F0 for x in A6_ns9_ord]
     ray_ns9 = rayleigh_quotient_frac(K6_ns9, vec_ns9)
     check(
-        len(A6_ns9) == 9 and ray_ns9 >= Fraction(49, 64) and certify_lambda_max_lt(K6_ns9, F1),
-        "thm12_n6_nonsubgroup_delocalized_yes9_non_pow2_size_rayleigh_ge_49_64",
+        len(A6_ns9) == 9
+        and ray_ns9 == Fraction(345, 448)
+        and ray_ns9 >= Fraction(49, 64)
+        and certify_lambda_max_lt(K6_ns9, F1),
+        "thm18_n6_nonsubgroup_delocalized_yes9_non_pow2_size_rayleigh_345_448",
     )
 
     C6_code = linear_subspace_from_basis([0b110100, 0b101010, 0b011001])
@@ -3439,7 +3583,7 @@ def run_module_6_spectral_forrelation_sumcheck_and_inversion():
         "prop2_n6_633_exact_8x_spectral_gap_1_vs_1_8_and_schatten_table",
     )
 
-    # Theorem 13: General-n (n >= 2k + 5) Schatten-2k inversion family
+    # Theorem 19: General-n (n >= 2k + 5) Schatten-2k inversion family
     W6_no = linear_subspace_from_basis([0b100000, 0b010000, 0b001000, 0b000100])
     U6_no = linear_subspace_from_basis([0b100000, 0b010000, 0b001000, 0b000010])
     K6_inv_no, _ = build_spectral_forrelation_restricted_K(W6_no, U6_no, 6)
@@ -3495,7 +3639,7 @@ def run_module_6_spectral_forrelation_sumcheck_and_inversion():
             and tr_yes_c[0] == tr_no_c[0]
             and tr_no_c[1] > tr_yes_c[1]
             and tr_yes_c[2] > tr_no_c[2],
-            f"thm13_n{n_c}_literal_coset_occupancy_and_full_gap_1_vs_1_4_k2_inversion",
+            f"thm19_n{n_c}_literal_coset_occupancy_and_full_gap_1_vs_1_4_k2_inversion",
         )
         coset_occ_verified[n_c] = (str(tr_yes_c[1]), str(tr_no_c[1]))
 
@@ -3519,7 +3663,7 @@ def run_module_6_spectral_forrelation_sumcheck_and_inversion():
             raise RuntimeError(f"QUANT_SCHATTEN_INV_FAILED_k{k_q}")
         quant_k_ok += 1
     record_inner_witness(quant_k_ok)
-    check(quant_k_ok == 49, "thm13_quantitative_schatten_inversion_diag_n_2k_plus_5_k2_to_50")
+    check(quant_k_ok == 49, "thm19_quantitative_schatten_inversion_diag_n_2k_plus_5_k2_to_50")
 
     nondiag_ok = 0
     for k_nd in range(2, 13):
@@ -3550,7 +3694,7 @@ def run_module_6_spectral_forrelation_sumcheck_and_inversion():
     record_inner_witness(nondiag_ok + k1_eq_ok)
     check(
         nondiag_ok == 33 and k1_eq_ok == 27,
-        "thm13_nondiagonal_all_n_ge_2k_plus_5_and_k1_equal_first_moments",
+        "thm19_nondiagonal_all_n_ge_2k_plus_5_and_k1_equal_first_moments",
     )
 
     def _select_spectral_k_exact(c_fr, s_fr, n_val):
@@ -3573,7 +3717,7 @@ def run_module_6_spectral_forrelation_sumcheck_and_inversion():
             k_sel == want_k
             and fpow(c_fr, k_sel) >= (1 << (n_val + 1)) * fpow(s_fr, k_sel)
             and (k_sel == 2 or fpow(c_fr, k_sel - 1) < (1 << (n_val + 1)) * fpow(s_fr, k_sel - 1)),
-            f"thm12_exact_rational_k_select_n{n_val}_k{want_k}",
+            f"thm18_exact_rational_k_select_n{n_val}_k{want_k}",
         )
         k_sel_cases[f"{c_fr}_vs_{s_fr}_n{n_val}"] = k_sel
 
@@ -3585,7 +3729,7 @@ def run_module_6_spectral_forrelation_sumcheck_and_inversion():
     tr3_yes = schatten_traces_K(K3_yes, 3)
     tr3_no = schatten_traces_K(K3_no, 3)
 
-    check(is_prime_int(4099) and 4099 > 4096, "thm12_prime_4099_exceeds_2pow12")
+    check(is_prime_int(4099) and 4099 > 4096, "thm18_prime_4099_exceeds_2pow12")
 
     sc_runs = (
         ("k2_n3_yes", V3, V3_perp, 3, 2, 1031, int(tr3_yes[1] * 64), (3, 7, 11, 17, 23, 29)),
@@ -3602,15 +3746,15 @@ def run_module_6_spectral_forrelation_sumcheck_and_inversion():
             and res_h["rounds_completed"] == k_i * n_i
             and res_h["a_queries"] == k_i
             and res_h["b_queries"] == k_i,
-            f"thm12_schatten_sumcheck_honest_{lbl}_kn_rounds_2k_queries",
+            f"thm18_schatten_sumcheck_honest_{lbl}_kn_rounds_2k_queries",
         )
         for bad_r in (1, (k_i * n_i) >> 1, k_i * n_i):
             res_c = run_schatten_2k_sumcheck_protocol(
                 As, Bs, n_i, k_i, q_i, exact_int_val % q_i, ch_i, cheat_round=bad_r
             )
-            check(not res_c["accepted"], f"thm12_schatten_sumcheck_cheat_{lbl}_r{bad_r}_rejected")
+            check(not res_c["accepted"], f"thm18_schatten_sumcheck_cheat_{lbl}_r{bad_r}_rejected")
 
-    # Theorem 14: Dual-Rail difference-of-squares fixed all-zero-prefix prover wall
+    # Theorem 20: Dual-Rail difference-of-squares fixed all-zero-prefix prover wall
     dr_ok = 0
     for m_dr in (2, 3):
         M_dr = 1 << m_dr
@@ -3635,7 +3779,7 @@ def run_module_6_spectral_forrelation_sumcheck_and_inversion():
                 raise RuntimeError("DUAL_RAIL_K3_BOUNDARY_MISMATCH")
             dr_ok += 1
     record_inner_witness(dr_ok)
-    check(dr_ok == 12, "thm14_dual_rail_diff_squares_prover_wall_exact_m2_and_m3")
+    check(dr_ok == 12, "thm20_dual_rail_diff_squares_prover_wall_exact_m2_and_m3")
 
     # Proposition 2 (part): 44/44 degree-<=2 Walsh blindness on [6, 3, 3] code pair
     o_a_633 = [1 if x in C6_code else 0 for x in range(64)]
@@ -4406,7 +4550,7 @@ def run_module_8_interactive_proof_collapse_and_lattice():
         and ("BPP/poly", "P/poly") in scc_base["nontrivial_sccs"]
         and (not _is_equiv(r_base, "BQP", "BPP"))
         and (not _is_equiv(r_base, "IP_cl^final[O(1),BQP]", "IP[O(1)]")),
-        "thm15_baseline_27class_inclusion_graph_and_acyclic_scc_condensation",
+        "thm22_baseline_27class_inclusion_graph_and_acyclic_scc_condensation",
         "structural_probe",
     )
 
@@ -4424,7 +4568,7 @@ def run_module_8_interactive_proof_collapse_and_lattice():
         and (not _is_equiv(r_total, "QCAM", "AM"))
         and (not _is_equiv(r_total, "IP_cl^final[O(1),BQP]", "IP[O(1)]"))
         and (not _is_equiv(r_total, "BQP/poly", "P/poly")),
-        "thm15_total_bqp_eq_bpp_listed_edges_established_vs_unestablished",
+        "thm22_total_bqp_eq_bpp_listed_edges_established_vs_unestablished",
         "structural_probe",
     )
 
@@ -4453,7 +4597,7 @@ def run_module_8_interactive_proof_collapse_and_lattice():
         and ("BPP" in r_prom["EQP"])
         and ("BPP" in r_prom["DQC1"])
         and ("BPP" in r_prom["BQL"]),
-        "thm15_promise_bqp_eq_bpp_established_collapses_public_qcam_and_complete_view_ip",
+        "thm22_promise_bqp_eq_bpp_established_collapses_public_qcam_and_complete_view_ip",
         "structural_probe",
     )
     check(
@@ -4461,7 +4605,7 @@ def run_module_8_interactive_proof_collapse_and_lattice():
         and (not ("AM" in r_prom["QMA"]))
         and (not ("P" in r_prom["BQP"]))
         and (not ("AM" in r_prom["QIP(3)"])),
-        "thm15_promise_collapse_graph_unestablished_boundaries_qma_p_qip3",
+        "thm22_promise_collapse_graph_unestablished_boundaries_qma_p_qip3",
         "structural_probe",
     )
 
@@ -4469,7 +4613,7 @@ def run_module_8_interactive_proof_collapse_and_lattice():
     r_prom_qma = _compute_transitive_closure(classes, edges_prom_qma)
     check(
         _is_equiv(r_prom_qma, "QMA", "MA") and _is_equiv(r_prom_qma, "QMA", "QCMA"),
-        "thm15_promise_bqp_eq_bpp_plus_qma_eq_qcma_establishes_qma_eq_ma",
+        "thm22_promise_bqp_eq_bpp_plus_qma_eq_qcma_establishes_qma_eq_ma",
         "structural_probe",
     )
 
@@ -4492,7 +4636,7 @@ def run_module_8_interactive_proof_collapse_and_lattice():
     check(
         yes_max >= Fraction(2, 3) and no_max <= Fraction(1, 3)
         and len(unpromised_pairs) == 2,
-        "thm15_naive_qcma_verifier_substitution_counterexample_has_2_unpromised_pairs",
+        "thm22_naive_qcma_verifier_substitution_counterexample_has_2_unpromised_pairs",
     )
     ma_sim_all_valid = True
     for unprom_assignment in range(4):
@@ -4507,7 +4651,7 @@ def run_module_8_interactive_proof_collapse_and_lattice():
                 sim_p[(x, w)] = F1 if ((unprom_assignment >> bit_idx) & 1) else F0
         if max(sim_p[(1, w)] for w in range(4)) < Fraction(2, 3) or max(sim_p[(0, w)] for w in range(4)) > Fraction(1, 3):
             ma_sim_all_valid = False
-    check(ma_sim_all_valid, "thm15_promise_bpp_decider_preserves_ma_completeness_and_soundness_all_4_unprom_fills")
+    check(ma_sim_all_valid, "thm22_promise_bpp_decider_preserves_ma_completeness_and_soundness_all_4_unprom_fills")
 
     m_bin = 64
     eta_bin = Fraction(1, 8)
@@ -4519,7 +4663,7 @@ def run_module_8_interactive_proof_collapse_and_lattice():
             raise RuntimeError("EXACT_BINOMIAL_THRESHOLD_GAP_FAILED")
         bin_ok += 1
     record_inner_witness(bin_ok * 2)
-    check(bin_ok == 3, "thm15_exact_binomial_m64_eta1_8_certifies_2_3_vs_1_3_promise")
+    check(bin_ok == 3, "thm22_exact_binomial_m64_eta1_8_certifies_2_3_vs_1_3_promise")
 
     s_steps = 4
     eps_target = Fraction(1, 16)
@@ -4530,7 +4674,7 @@ def run_module_8_interactive_proof_collapse_and_lattice():
     union_err_bound = s_steps * per_call_err
     check(
         per_call_err < fdiv(delta_budget, s_steps) and union_err_bound < delta_budget,
-        "thm15_exact_binomial_R39_amplifies_per_call_lt_1_64_and_adaptive_union_lt_1_16",
+        "thm22_exact_binomial_R39_amplifies_per_call_lt_1_64_and_adaptive_union_lt_1_16",
     )
 
     max_width_bound = Fraction(1, 1 << s_steps) + 2 * eta_bis
@@ -4541,7 +4685,7 @@ def run_module_8_interactive_proof_collapse_and_lattice():
     for p_c in unprom_ps:
         check(
             Fraction(1, 3) < p_c < Fraction(2, 3),
-            f"thm15_bisect_target_unpromised_{p_c.numerator}_{p_c.denominator}",
+            f"thm22_bisect_target_unpromised_{p_c.numerator}_{p_c.denominator}",
             "structural_probe",
         )
         for mode in ("always_yes", "always_no", "alt"):
@@ -4559,14 +4703,14 @@ def run_module_8_interactive_proof_collapse_and_lattice():
                 raise RuntimeError("THRESHOLD_BISECTION_CONTAINMENT_FAILED")
             bis_ok += 1
     record_inner_witness(bis_ok)
-    check(bis_ok == 12, "thm15_amplified_bisection_dyadic_midpoint_randomized_acc_dev_lt_1_8")
+    check(bis_ok == 12, "thm22_amplified_bisection_dyadic_midpoint_randomized_acc_dev_lt_1_8")
 
     r_par = 27
     sound_after_par = _exact_binomial_strict_majority_err(r_par, Fraction(11, 24))
     comp_after_par = F1 - sound_after_par
     check(
         sound_after_par <= Fraction(1, 3) and comp_after_par >= Fraction(2, 3),
-        "thm15_exact_parallel_rep_R27_restores_13_24_vs_11_24_to_2_3_vs_1_3",
+        "thm22_exact_parallel_rep_R27_restores_13_24_vs_11_24_to_2_3_vs_1_3",
     )
 
     s_game, v_coord_3, v_indep_3, v_brute_3 = _verify_coordinated_3copy_private_coin_game()
@@ -4611,6 +4755,1727 @@ def run_module_8_interactive_proof_collapse_and_lattice():
 
 
 # ===========================================================================
+# MODULE 9: HARMONIC-MEAN OPERATOR-NORM COMPRESSION & BOOLEAN-PRIOR TENSOR-FOCK
+# ===========================================================================
+
+def _exact_dual_span_dim_q3(rank_ball, n_vars, prime_mod=1000000007):
+    """Certify exact complex dimension of span{w_3^{-<D, .>}|_{0,1}^N : D in rank_ball}
+    using a rigorous dual certificate:
+      (1) Lower bound: exact rank over F_p of the real/imag integer character matrix >= r;
+      (2) Upper bound: 2^N - r linearly independent exact integer vectors (diagonal on free
+          columns) verified orthogonal in exact Z[zeta_3] to every D in rank_ball => dim <= r.
+    Returns (dim_exact, nullspace_int_vectors, free_cols)."""
+    n_len = 1 << n_vars
+    bool_tables = list(itertools.product((0, 1), repeat=n_len))
+    n_cols = len(bool_tables)
+
+    seen = set()
+    pairs = []
+    for D in sorted(rank_ball):
+        neg_d = tuple((-v) % 3 for v in D)
+        if D not in seen:
+            seen.add(D)
+            seen.add(neg_d)
+            pairs.append((D, D == neg_d))
+
+    basis_p = []
+    for D, is_zero in pairs:
+        ips = [sum(D[i] * A[i] for i in range(n_len)) % 3 for A in bool_tables]
+        rows = [[2 if ip == 0 else (prime_mod - 1) for ip in ips]]
+        if not is_zero:
+            rows.append([0 if ip == 0 else ((prime_mod - 1) if ip == 1 else 1) for ip in ips])
+        for row in rows:
+            for pcol, brow in basis_p:
+                fac = row[pcol]
+                if fac:
+                    for c in range(pcol, n_cols):
+                        if brow[c]:
+                            row[c] = (row[c] - fac * brow[c]) % prime_mod
+            pcol = None
+            for c in range(n_cols):
+                if row[c]:
+                    pcol = c
+                    break
+            if pcol is not None:
+                inv_p = mod_inv(row[pcol], prime_mod)
+                basis_p.append((pcol, [(v * inv_p) % prime_mod for v in row]))
+                if len(basis_p) == n_cols:
+                    break
+        if len(basis_p) == n_cols:
+            break
+
+    rank_lb = len(basis_p)
+    if rank_lb == n_cols:
+        return (n_cols, [], [])
+
+    basis_p.sort(key=lambda item: item[0])
+    for i in range(rank_lb - 1, -1, -1):
+        pcol, prow = basis_p[i]
+        for j in range(i):
+            _, jrow = basis_p[j]
+            fac = jrow[pcol]
+            if fac:
+                for c in range(pcol, n_cols):
+                    if prow[c]:
+                        jrow[c] = (jrow[c] - fac * prow[c]) % prime_mod
+
+    piv_set = {pc for pc, _ in basis_p}
+    free_cols = [c for c in range(n_cols) if c not in piv_set]
+    half_p = prime_mod >> 1
+    null_vecs = []
+    for fc in free_cols:
+        vm = [0] * n_cols
+        vm[fc] = 1
+        for pc, prow in basis_p:
+            vm[pc] = (-prow[fc]) % prime_mod
+        scaled_ok = None
+        for sc in (1, 2, 3, 4, 6, 8, 12, 24):
+            cand = []
+            max_a = 0
+            for x in vm:
+                val = (x * sc) % prime_mod
+                if val > half_p:
+                    val -= prime_mod
+                av = -val if val < 0 else val
+                if av > max_a:
+                    max_a = av
+                cand.append(val)
+            if max_a <= 500:
+                scaled_ok = tuple(cand)
+                break
+        if scaled_ok is None:
+            raise RuntimeError("Failed to reconstruct small integer nullspace vector")
+        null_vecs.append(scaled_ok)
+
+    indep_ok = True
+    for a_idx, vec in enumerate(null_vecs):
+        for b_idx, fc in enumerate(free_cols):
+            if a_idx == b_idx:
+                if vec[fc] == 0:
+                    indep_ok = False
+            else:
+                if vec[fc] != 0:
+                    indep_ok = False
+    if not indep_ok:
+        raise RuntimeError("Nullspace basis failed diagonal independence certificate")
+
+    supp_lists = [
+        [(idx, bool_tables[idx], val) for idx, val in enumerate(vec) if val != 0]
+        for vec in null_vecs
+    ]
+    sorted_ball = sorted(rank_ball)
+    for vec_supp in supp_lists:
+        for D in sorted_ball:
+            c0 = 0
+            c1 = 0
+            c2 = 0
+            for _, A, val in vec_supp:
+                ip = sum(D[i] * A[i] for i in range(n_len)) % 3
+                if ip == 0:
+                    c0 += val
+                elif ip == 1:
+                    c1 += val
+                else:
+                    c2 += val
+            if not (c0 == c1 and c1 == c2):
+                raise RuntimeError("Nullspace vector failed exact Z[zeta_3] orthogonality")
+    record_inner_witness(len(null_vecs) * len(sorted_ball))
+
+    return (rank_lb, null_vecs, free_cols)
+
+
+def run_module_9_harmonic_mean_and_boolean_tensor_fock():
+    set_section("M9_HARMONIC_MEAN_AND_BOOLEAN_TENSOR_FOCK")
+    records = []
+    balls_2_3 = build_rank_balls_fq(2, 3, 2)
+    s1_23 = sorted(balls_2_3[1])
+    s2_23 = sorted(balls_2_3[2])
+    chi_11 = (1, 2, 2, 1)
+
+    # Theorem 15: Harmonic-mean eigenvalue & operator-norm compression + Corollary 3
+    d0 = (1, 0, 0, 1)
+    d1 = (2, 2, 2, 2)
+    diff_d = tuple((d0[i] - d1[i]) % 3 for i in range(4))
+    check(
+        d0 in balls_2_3[2] and d1 in balls_2_3[1] and diff_d == (2, 1, 1, 2),
+        "thm15_interference_branch_ranks_and_chi11_diff",
+    )
+    all_f3_4 = list(itertools.product(range(3), repeat=4))
+    par0_f3_4 = [A for A in all_f3_4 if (sum(chi_11[i] * A[i] for i in range(4)) % 3) == 0]
+    par1_f3_4 = [A for A in all_f3_4 if (sum(chi_11[i] * A[i] for i in range(4)) % 3) == 1]
+    check(
+        len(all_f3_4) == 81 and len(par0_f3_4) == 27 and len(par1_f3_4) == 27,
+        "thm15_f3_4_par0_and_par1_cardinalities",
+    )
+
+    def _avg_phase_qz3(oracles, E_vec):
+        acc = QZ3_ZERO
+        for A in oracles:
+            ip = sum(E_vec[i] * A[i] for i in range(4)) % 3
+            acc = qz3_add(acc, qz3_pow_w(-ip))
+        return qz3_scale_frac(acc, Fraction(1, len(oracles)))
+
+    def _avg_2branch_rho_qz3(oracles, branch_ds):
+        rho = [[QZ3_ZERO, QZ3_ZERO], [QZ3_ZERO, QZ3_ZERO]]
+        inv_2m = Fraction(1, 2 * len(oracles))
+        for A in oracles:
+            amp = [
+                qz3_pow_w(-(sum(branch_ds[b][i] * A[i] for i in range(4)) % 3))
+                for b in (0, 1)
+            ]
+            for r in (0, 1):
+                for c in (0, 1):
+                    rho[r][c] = qz3_add(rho[r][c], qz3_mul(amp[r], qz3_conj(amp[c])))
+        return [[qz3_scale_frac(rho[r][c], inv_2m) for c in (0, 1)] for r in (0, 1)]
+
+    def _mat_trace_prod_2x2_qz3(op_e, mat_x):
+        acc = QZ3_ZERO
+        for i in (0, 1):
+            for j in (0, 1):
+                acc = qz3_add(acc, qz3_mul(op_e[i][j], mat_x[j][i]))
+        return acc
+
+    def _lifted_expect_4d_qz3(mat_m, op_e):
+        A4 = [[QZ3_ZERO] * 4 for _ in range(4)]
+        for r1 in (0, 1):
+            for c1 in (0, 1):
+                for r2 in (0, 1):
+                    for c2 in (0, 1):
+                        A4[(r1 << 1) | r2][(c1 << 1) | c2] = qz3_mul(mat_m[r1][c1], op_e[r2][c2])
+        s4 = qz3_add(qz3_add(A4[0][0], A4[0][3]), qz3_add(A4[3][0], A4[3][3]))
+        return qz3_scale_frac(s4, FHALF)
+
+    branches_2 = (d0, d1)
+    rho_par0 = _avg_2branch_rho_qz3(par0_f3_4, branches_2)
+    rho_par1 = _avg_2branch_rho_qz3(par1_f3_4, branches_2)
+    rho_unif = _avg_2branch_rho_qz3(all_f3_4, branches_2)
+    drho_par0 = [[qz3_sub(rho_par0[r][c], rho_unif[r][c]) for c in (0, 1)] for r in (0, 1)]
+    drho_par1 = [[qz3_sub(rho_par1[r][c], rho_unif[r][c]) for c in (0, 1)] for r in (0, 1)]
+
+    def _build_mdelta_2x2(oracles_y, oracles_n, branch_ds):
+        M2 = [[QZ3_ZERO, QZ3_ZERO], [QZ3_ZERO, QZ3_ZERO]]
+        for r in (0, 1):
+            for c in (0, 1):
+                d_rc = tuple((branch_ds[r][i] - branch_ds[c][i]) % 3 for i in range(4))
+                M2[r][c] = qz3_sub(_avg_phase_qz3(oracles_y, d_rc), _avg_phase_qz3(oracles_n, d_rc))
+        return M2
+
+    M_par0 = _build_mdelta_2x2(par0_f3_4, all_f3_4, branches_2)
+    M_par1 = _build_mdelta_2x2(par1_f3_4, all_f3_4, branches_2)
+    M_par0_T = [[M_par0[c][r] for c in (0, 1)] for r in (0, 1)]
+    M_par1_T = [[M_par1[c][r] for c in (0, 1)] for r in (0, 1)]
+
+    op_X = [[QZ3_ZERO, QZ3_ONE], [QZ3_ONE, QZ3_ZERO]]
+    tr_X_dir = _mat_trace_prod_2x2_qz3(op_X, drho_par0)
+    tr_X_lift = _lifted_expect_4d_qz3(M_par0_T, op_X)
+    iw3 = qz3_sub(qz3_pow_w(1), qz3_pow_w(2))
+    neg_iw3 = qz3_sub(QZ3_ZERO, iw3)
+    op_Y_skew = [[QZ3_ZERO, neg_iw3], [iw3, QZ3_ZERO]]
+    tr_Y_dir = _mat_trace_prod_2x2_qz3(op_Y_skew, drho_par1)
+    tr_Y_lift_transposed = _lifted_expect_4d_qz3(M_par1_T, op_Y_skew)
+    tr_Y_lift_wrong_untransposed = _lifted_expect_4d_qz3(M_par1, op_Y_skew)
+    record_inner_witness(27 + 27 + 81)
+    check(
+        M_par0[1][0] == qz3_conj(M_par0[0][1])
+        and M_par1[1][0] == qz3_conj(M_par1[0][1])
+        and M_par1[0][1] != M_par1[1][0]
+        and tr_X_dir == QZ3_ONE
+        and tr_X_lift == tr_X_dir
+        and tr_Y_dir == (Fraction(-3, 2), F0)
+        and tr_Y_lift_transposed == tr_Y_dir
+        and tr_Y_lift_wrong_untransposed == (Fraction(3, 2), F0)
+        and tr_Y_lift_wrong_untransposed != tr_Y_dir,
+        "thm15_exact_complex_pauli_Y_trace_lifting_and_transpose_check_in_Q_zeta3",
+    )
+
+    coset_hist = {}
+    for r_idx, s_ball in ((1, balls_2_3[1]), (2, balls_2_3[2])):
+        visited = set()
+        hist = {}
+        for D in sorted(s_ball):
+            if D in visited:
+                continue
+            sz = 0
+            for c in range(3):
+                Dc = tuple((D[i] + c * chi_11[i]) % 3 for i in range(4))
+                if Dc in s_ball:
+                    visited.add(Dc)
+                    sz += 1
+            hist[sz] = hist.get(sz, 0) + 1
+        coset_hist[r_idx] = hist
+    check(
+        len(s1_23) == 19
+        and len(s2_23) == 79
+        and coset_hist[1] == {1: 19}
+        and coset_hist[2] == {1: 1, 3: 26},
+        "thm15_exact_coset_block_decomposition_S1_19_and_S2_79",
+    )
+
+    eps = Fraction(1, 100)
+    lam_max_s2 = 2 * eps
+    lam_min_abs_s2 = eps
+    old_vol_bound = fdiv(eps * len(s2_23), 2)
+    op_norm_bound = fdiv(lam_max_s2, 2)
+    harm_mean_bound = fdiv(lam_max_s2 * lam_min_abs_s2, lam_max_s2 + lam_min_abs_s2)
+    exact_tvd_noisy = Fraction(2, 3) * eps
+    comp_s1_hm = F0
+    comp_s2_hm = fdiv(eps * eps, eps + eps)
+    check(
+        old_vol_bound == Fraction(79, 200)
+        and op_norm_bound == Fraction(1, 100)
+        and harm_mean_bound == Fraction(1, 150)
+        and harm_mean_bound == exact_tvd_noisy
+        and comp_s1_hm == F0 and comp_s1_hm < exact_tvd_noisy
+        and comp_s2_hm == Fraction(1, 2) * eps
+        and fdiv(old_vol_bound, op_norm_bound) == Fraction(79, 2)
+        and fdiv(old_vol_bound, harm_mean_bound) == Fraction(237, 4),
+        "thm15_compressed_coset_bounds_and_39p5_59p25_tightening",
+    )
+
+    hm_q_ok = True
+    for q_test in (3, 5, 7, 11, 13):
+        lmax = Fraction(q_test - 1, 1)
+        lmin_abs = F1
+        hm = fdiv(lmax * lmin_abs, lmax + lmin_abs)
+        half_op = fdiv(lmax, 2)
+        tvd_q = Fraction(q_test - 1, q_test)
+        if not (hm == tvd_q and hm < F1 and (q_test < 5 or half_op > F1)):
+            hm_q_ok = False
+    for alpha_t in (Fraction(3, 4), Fraction(2, 3), Fraction(1, 5)):
+        lmax_a = fdiv(F1, alpha_t) - F1
+        lmin_a = F1
+        hm_a = fdiv(lmax_a * lmin_a, lmax_a + lmin_a)
+        hop_a = fdiv(lmax_a if lmax_a >= lmin_a else lmin_a, 2)
+        if not (hm_a == F1 - alpha_t and hop_a >= hm_a):
+            hm_q_ok = False
+    check(hm_q_ok, "thm15_full_group_harmonic_mean_vs_half_opnorm_hyperplane_and_general_alpha")
+
+    m_dense_19 = [[F0 if i == j else eps for j in range(19)] for i in range(19)]
+    psd_top_dense, _ = ldl_check_psd_or_spd(
+        [[(18 * eps - m_dense_19[i][j]) if i == j else (-m_dense_19[i][j]) for j in range(19)] for i in range(19)],
+        strict_spd=False,
+    )
+    psd_bot_dense, _ = ldl_check_psd_or_spd(
+        [[(m_dense_19[i][j] + eps) if i == j else m_dense_19[i][j] for j in range(19)] for i in range(19)],
+        strict_spd=False,
+    )
+    row0_sum_dense = sum(m_dense_19[0], F0)
+    hm_dense_19 = fdiv((18 * eps) * eps, 19 * eps)
+
+    m_bip_18 = [[eps if ((i < 9) != (j < 9)) else F0 for j in range(18)] for i in range(18)]
+    psd_top_bip, _ = ldl_check_psd_or_spd(
+        [[(9 * eps - m_bip_18[i][j]) if i == j else (-m_bip_18[i][j]) for j in range(18)] for i in range(18)],
+        strict_spd=False,
+    )
+    psd_bot_bip, _ = ldl_check_psd_or_spd(
+        [[(m_bip_18[i][j] + 9 * eps) if i == j else m_bip_18[i][j] for j in range(18)] for i in range(18)],
+        strict_spd=False,
+    )
+    hm_bip_18 = fdiv((9 * eps) * (9 * eps), 18 * eps)
+
+    g_shift = (1, 1, 0, 0)
+    neg_g_shift = (2, 2, 0, 0)
+    two_L_02 = tuple((2 * v) % 3 for v in ml_tensor_vec((0, 2), 3))
+    s1_set = balls_2_3[1]
+    sp_coset_hist = {}
+    sp_vis = set()
+    for D in s1_23:
+        if D in sp_vis:
+            continue
+        sz_sp = 0
+        for c in range(3):
+            Dc = tuple((D[t] + c * g_shift[t]) % 3 for t in range(4))
+            if Dc in s1_set:
+                sp_vis.add(Dc)
+                sz_sp += 1
+        sp_coset_hist[sz_sp] = sp_coset_hist.get(sz_sp, 0) + 1
+    sp_rank_exact = sp_coset_hist.get(2, 0) * 2 + sp_coset_hist.get(3, 0) * 3
+
+    m_sparse_19 = []
+    for di in s1_23:
+        row_s = []
+        for dj in s1_23:
+            diff_ij = tuple((di[t] - dj[t]) % 3 for t in range(4))
+            if diff_ij == g_shift or diff_ij == neg_g_shift:
+                row_s.append(eps)
+            else:
+                row_s.append(F0)
+        m_sparse_19.append(row_s)
+    psd_top_sp, _ = ldl_check_psd_or_spd(
+        [[(2 * eps - m_sparse_19[i][j]) if i == j else (-m_sparse_19[i][j]) for j in range(19)] for i in range(19)],
+        strict_spd=False,
+    )
+    psd_bot_sp, _ = ldl_check_psd_or_spd(
+        [[(m_sparse_19[i][j] + 2 * eps) if i == j else m_sparse_19[i][j] for j in range(19)] for i in range(19)],
+        strict_spd=False,
+    )
+    nnz_sp = sum(1 for i in range(19) for j in range(19) if m_sparse_19[i][j] != F0)
+    check(
+        two_L_02 == g_shift
+        and sp_coset_hist == {1: 8, 2: 4, 3: 1}
+        and sp_rank_exact == 11
+        and nnz_sp == 14
+        and psd_top_sp and psd_bot_sp
+        and psd_top_dense and psd_bot_dense and row0_sum_dense == 18 * eps and hm_dense_19 == Fraction(18, 19) * eps
+        and psd_top_bip and psd_bot_bip and hm_bip_18 == Fraction(9, 2) * eps,
+        "thm15_ldl_rank11_sparse_vs_dense_J_minus_I_and_bipartite_18x18_controls",
+    )
+
+    par0_strictly_contained_in_unif_supp = (
+        len(par0_f3_4) == 27
+        and len(all_f3_4) == 81
+        and set(par0_f3_4).issubset(set(all_f3_4))
+        and len(set(par0_f3_4) & set(all_f3_4)) == 27
+    )
+    qcma_hm_ok = True
+    for m_w in range(1, 11):
+        pow_w = 1 << m_w
+        eta_w = Fraction(1, 4 * pow_w)
+        delta_w = Fraction(1, 4 * pow_w)
+        if not (pow_w * (eta_w + delta_w) == FHALF and (F1 - eta_w) > FHALF):
+            qcma_hm_ok = False
+    check(
+        par0_strictly_contained_in_unif_supp and qcma_hm_ok,
+        "cor3_par0_strict_containment_and_abstract_disjoint_qcma_thresholds_mw_1_to_10",
+    )
+
+    # Theorem 16: Boolean-prior {0,1}^N obstructions, span dims, and (Y_24, N_24)
+    kern_univ_ok = True
+    for q_k in (3, 5):
+        w1 = cyc_zeta_pow(1, q_k)
+        wm1 = cyc_zeta_pow(-1, q_k)
+        c0 = cyc_sub(w1, wm1)
+        c1 = cyc_sub(wm1, cyc_int(1, q_k))
+        c2 = cyc_sub(cyc_int(1, q_k), w1)
+        for bit_b in (0, 1):
+            tot_b = cyc_add(
+                c0,
+                cyc_add(
+                    cyc_mul(c1, cyc_zeta_pow(bit_b, q_k), q_k),
+                    cyc_mul(c2, cyc_zeta_pow(-bit_b, q_k), q_k),
+                ),
+            )
+            if tot_b != cyc_zero(q_k):
+                kern_univ_ok = False
+        if c0 == cyc_zero(q_k) or c1 == cyc_zero(q_k) or c2 == cyc_zero(q_k):
+            kern_univ_ok = False
+
+    c0_q3 = qz3_sub(qz3_pow_w(1), qz3_pow_w(2))
+    c1_q3 = qz3_sub(qz3_pow_w(2), QZ3_ONE)
+    c2_q3 = qz3_sub(QZ3_ONE, qz3_pow_w(1))
+    bool4 = list(itertools.product((0, 1), repeat=4))
+    blowup_ok = True
+    for mult_m in (1, 10, 100):
+        f_m = Fraction(mult_m, 1)
+        phi_0 = qz3_add(QZ3_ONE, qz3_scale_frac(c0_q3, f_m))
+        phi_p = qz3_scale_frac(c1_q3, f_m)
+        phi_m = qz3_scale_frac(c2_q3, f_m)
+        parseval_sum = qz3_norm_sq(phi_0) + qz3_norm_sq(phi_p) + qz3_norm_sq(phi_m)
+        if parseval_sum != Fraction(1 + 9 * mult_m * mult_m, 1):
+            blowup_ok = False
+        for A in bool4:
+            val_a = qz3_add(
+                phi_0,
+                qz3_add(
+                    qz3_mul(phi_p, qz3_pow_w(A[0])),
+                    qz3_mul(phi_m, qz3_pow_w(-A[0])),
+                ),
+            )
+            if val_a != QZ3_ONE:
+                blowup_ok = False
+    check(kern_univ_ok and blowup_ok, "thm16_universal_3term_boolean_gram_kernel_and_parseval_blowup_1_plus_9M2")
+
+    par0_bool4 = [A for A in bool4 if (sum(chi_11[i] * A[i] for i in range(4)) % 3) == 0]
+    L_22 = ml_tensor_vec((2, 2), 3)
+    hist_par0 = [0, 0, 0]
+    for A in par0_bool4:
+        hist_par0[sum(L_22[i] * A[i] for i in range(4)) % 3] += 1
+    hist_unif = [0, 0, 0]
+    for A in bool4:
+        hist_unif[sum(L_22[i] * A[i] for i in range(4)) % 3] += 1
+    tvd_par0_bool = fdiv(
+        sum((abs(Fraction(hist_par0[r], len(par0_bool4)) - Fraction(hist_unif[r], 16)) for r in range(3)), F0),
+        2,
+    )
+    check(
+        len(par0_bool4) == 6
+        and tuple(hist_par0) == (1, 1, 4)
+        and tuple(hist_unif) == (5, 5, 6)
+        and tvd_par0_bool == Fraction(7, 24),
+        "thm16_boolean_prior_par0_T1_failure_exact_tvd_7_24",
+    )
+
+    deg_exp_ok = True
+    for n_ex in (2, 3):
+        n_len_ex = 1 << n_ex
+        L_all = ml_tensor_vec((2,) * n_ex, 3)
+        vals_re = []
+        vals_w = []
+        for idx_a in range(1 << n_len_ex):
+            ip = 0
+            for bit_x in range(n_len_ex):
+                if (idx_a >> bit_x) & 1:
+                    ip += L_all[bit_x]
+            zw = qz3_pow_w(-(ip % 3))
+            vals_re.append(zw[0].numerator)
+            vals_w.append(zw[1].numerator)
+        W_re = walsh_hadamard_int(vals_re)
+        W_w = walsh_hadamard_int(vals_w)
+        all_nz = all((W_re[s] != 0 or W_w[s] != 0) for s in range(1 << n_len_ex))
+        top_mask = (1 << n_len_ex) - 1
+        top_coeff = (Fraction(W_re[top_mask], 1 << n_len_ex), Fraction(W_w[top_mask], 1 << n_len_ex))
+        top_n2 = qz3_norm_sq(top_coeff)
+        if not (all_nz and top_n2 == fpow(Fraction(3, 4), n_len_ex)):
+            deg_exp_ok = False
+        record_inner_witness(1 << n_len_ex)
+    check(deg_exp_ok, "thm16_single_query_boolean_fourier_degree_2n_explosion_all_16_and_256_subsets_nonzero")
+
+    dim_23_r0, _, _ = _exact_dual_span_dim_q3(balls_2_3[0], 2)
+    dim_23_r1, null_23_r1, _ = _exact_dual_span_dim_q3(balls_2_3[1], 2)
+    dim_23_r2, _, _ = _exact_dual_span_dim_q3(balls_2_3[2], 2)
+    check(
+        dim_23_r0 == 1 and dim_23_r1 == 11 and len(null_23_r1) == 5 and dim_23_r2 == 16,
+        "thm16_exact_boolean_span_dims_n2_q3_1_11_16",
+    )
+
+    balls_3_3 = build_rank_balls_fq(3, 3, 2)
+    check(
+        len(balls_3_3[0]) == 1 and len(balls_3_3[1]) == 55 and len(balls_3_3[2]) == 973,
+        "thm16_rank_balls_n3_q3_1_55_973",
+    )
+    dim_33_r1, null_33_r1, _ = _exact_dual_span_dim_q3(balls_3_3[1], 3)
+    dim_33_r2, null_33_r2, _ = _exact_dual_span_dim_q3(balls_3_3[2], 3)
+    check(
+        dim_33_r1 == 35 and len(null_33_r1) == 221
+        and dim_33_r2 == 233 and len(null_33_r2) == 23,
+        "thm16_exact_dual_certified_boolean_span_dims_n3_q3_35_and_233_of_256",
+    )
+
+    v0_bool8 = null_33_r2[0]
+    bool8 = list(itertools.product((0, 1), repeat=8))
+    y24 = [bool8[i] for i in range(256) if v0_bool8[i] == 1]
+    n24 = [bool8[i] for i in range(256) if v0_bool8[i] == -1]
+    other_vals = [v for v in v0_bool8 if v not in (-1, 0, 1)]
+    w_v0 = walsh_hadamard_int(v0_bool8)
+    deg_hist_v0 = {}
+    for mask_m, wv in enumerate(w_v0):
+        if wv != 0:
+            wt = popcount(mask_m)
+            deg_hist_v0[wt] = deg_hist_v0.get(wt, 0) + 1
+    y24_coord_sums = tuple(sum(A[j] for A in y24) for j in range(8))
+    n24_coord_sums = tuple(sum(A[j] for A in n24) for j in range(8))
+    le4_marginals_match = True
+    le4_subsets_checked = 0
+    for k_sub in range(1, 5):
+        for cols_sub in itertools.combinations(range(8), k_sub):
+            le4_subsets_checked += 1
+            hy = {}
+            hn = {}
+            for A in y24:
+                key_s = tuple(A[c] for c in cols_sub)
+                hy[key_s] = hy.get(key_s, 0) + 1
+            for A in n24:
+                key_s = tuple(A[c] for c in cols_sub)
+                hn[key_s] = hn.get(key_s, 0) + 1
+            if hy != hn:
+                le4_marginals_match = False
+                break
+        if not le4_marginals_match:
+            break
+    record_inner_witness(le4_subsets_checked)
+    check(
+        y24_coord_sums == (0, 12, 12, 12, 12, 12, 12, 12)
+        and n24_coord_sums == (0, 12, 12, 12, 12, 12, 12, 12)
+        and (24 % 16 != 0)
+        and le4_subsets_checked == 162
+        and le4_marginals_match,
+        "thm16_y24_n24_identical_le4_marginals_and_fixed_first_bit_A0_zero",
+    )
+
+    y24_n24_zero_td = True
+    for D in sorted(balls_3_3[2]):
+        acc_y = cyc_zero(3)
+        for A in y24:
+            acc_y = cyc_add(acc_y, cyc_zeta_pow(-(sum(D[i] * A[i] for i in range(8)) % 3), 3))
+        acc_n = cyc_zero(3)
+        for A in n24:
+            acc_n = cyc_add(acc_n, cyc_zeta_pow(-(sum(D[i] * A[i] for i in range(8)) % 3), 3))
+        if acc_y != acc_n:
+            y24_n24_zero_td = False
+            break
+    record_inner_witness(973)
+    check(
+        len(other_vals) == 0
+        and len(y24) == 24
+        and len(n24) == 24
+        and len(set(y24) & set(n24)) == 0
+        and deg_hist_v0 == {5: 6, 6: 6}
+        and y24_n24_zero_td,
+        "thm16_explicit_disjoint_boolean_Y24_N24_exact_zero_T1_quantum_td_on_973_chars",
+    )
+
+    # Theorem 17: Unconditional Boolean-prior adaptive quantum & amplified-QCMA lower bound for Parity
+    even_bool4 = [A for A in bool4 if (sum(A) & 1) == 0]
+    odd_bool4 = [A for A in bool4 if (sum(A) & 1) == 1]
+    parity_id_ok = True
+    full_supp_count = 0
+    zero_part_supp_count = 0
+    for E in all_f3_4:
+        lhs_e = qz3_sub(_avg_phase_qz3(even_bool4, E), _avg_phase_qz3(odd_bool4, E))
+        rhs_e = (Fraction(2, 1), F0)
+        for ex in E:
+            fac = qz3_scale_frac(qz3_sub(QZ3_ONE, qz3_pow_w(-ex)), FHALF)
+            rhs_e = qz3_mul(rhs_e, fac)
+        if lhs_e != rhs_e:
+            parity_id_ok = False
+        if all(ex != 0 for ex in E):
+            full_supp_count += 1
+            if qz3_norm_sq(lhs_e) != Fraction(81, 64):
+                parity_id_ok = False
+        else:
+            zero_part_supp_count += 1
+            if lhs_e != QZ3_ZERO:
+                parity_id_ok = False
+    record_inner_witness(81)
+    check(
+        parity_id_ok and full_supp_count == 16 and zero_part_supp_count == 65,
+        "thm17_boolean_parity_exact_fourier_product_identity_all_81_chars_F3_4",
+    )
+
+    hist_ev_22 = [0, 0, 0]
+    for A in even_bool4:
+        hist_ev_22[sum(L_22[i] * A[i] for i in range(4)) % 3] += 1
+    hist_od_22 = [0, 0, 0]
+    for A in odd_bool4:
+        hist_od_22[sum(L_22[i] * A[i] for i in range(4)) % 3] += 1
+    tvd_parity_n2_q3 = fdiv(
+        sum((abs(Fraction(hist_ev_22[r], 8) - Fraction(hist_od_22[r], 8)) for r in range(3)), F0),
+        2,
+    )
+    check(
+        tuple(hist_ev_22) == (1, 1, 6)
+        and tuple(hist_od_22) == (4, 4, 0)
+        and tvd_parity_n2_q3 == Fraction(3, 4),
+        "thm17_boolean_parity_small_n2_q3_T1_contrast_tvd_3_4",
+        category="structural_probe",
+    )
+
+    b_q3_n6 = (1 + 2 * int_pow(3, 6)) * fpow(Fraction(3, 4), 32)
+    b_q3_n8_t3 = int_pow(3, 27) * fpow(Fraction(3, 4), 128)
+    b_q5_n14_t5 = int_pow(5, 5 * 15) * fpow(Fraction(24, 25), 1 << 13)
+    b_q11_n17_t10 = int_pow(11, 10 * 18) * fpow(Fraction(120, 121), 1 << 16)
+    qcma_thresh_mw10 = Fraction(1, 3 * (1 << 10))
+    vac_ratio = Fraction(1 << 19, 53 * 53)
+    vac_mw_half = Fraction(int_pow(20, 3), 2)
+    check(
+        b_q3_n6 < Fraction(1, 6)
+        and b_q3_n8_t3 < Fraction(1, 1000)
+        and b_q5_n14_t5 < qcma_thresh_mw10
+        and b_q11_n17_t10 < qcma_thresh_mw10
+        and vac_ratio < vac_mw_half,
+        "thm17_exact_rational_boolean_parity_quantum_qcma_and_vacuity_boundary",
+    )
+
+    ceA_prod = 53 * 53 * 1
+    ceA_bound_ub = Fraction(1 << 19, 53 * 53 * 2 * 21 * 3)
+    mw_ceB = (1 << 20) // (20 * 20)
+    ceB_prod = 9 * mw_ceB
+    ceB_bound_ub = Fraction(1 << 19, 9 * (mw_ceB + 1) * 21)
+    exp_margin_ok = (5 * 5 * (10 + 1) <= (1 << 12))
+    exp_margin_td_ok = (
+        int_pow(5, 40 * 17) * int_pow(24, 1 << 15) * 3 * (1 << 10)
+        < int_pow(25, 1 << 15)
+    )
+    check(
+        ceA_prod < (1 << 12) and ceA_bound_ub < Fraction(2, 1)
+        and mw_ceB == 2621 and ceB_prod < (1 << 15) and ceB_bound_ub < Fraction(2, 1)
+        and exp_margin_ok and exp_margin_td_ok,
+        "thm17_counterexamples_A_B_and_exp_margin_delta_1_4_positive_witness",
+    )
+
+    records.append(
+        f"M9|COSET:{coset_hist}|TIGHT:79/2,237/4|SP11|BIP18|PAR0_BOOL:7/24|DIMS:1,11,16,35,233|Y24N24:OK|PARITY:3/4,EXPM"
+    )
+    return {
+        "n2_q3_coset_blocks_S1_S2": {1: coset_hist[1], 2: coset_hist[2]},
+        "noisy_par0_tightening_opnorm_vs_vol": "79/2",
+        "noisy_par0_tightening_harmonic_vs_vol": "237/4",
+        "pauli_Y_asymmetric_trace_lifting_transpose_caught": True,
+        "sparse_coset_adj_rank11_and_bipartite_18x18_verified": True,
+        "boolean_par0_T1_tvd_n2_q3": str(tvd_par0_bool),
+        "boolean_parity_T1_tvd_n2_q3": str(tvd_parity_n2_q3),
+        "boolean_span_dims_q3_n2": (dim_23_r0, dim_23_r1, dim_23_r2),
+        "boolean_span_dims_q3_n3": (1, dim_33_r1, dim_33_r2),
+        "boolean_y24_n24_A0_fixed_zero_and_162_le4_marginals_match": True,
+        "boolean_y24_n24_zero_T1_td_on_973_chars_verified": True,
+        "boolean_parity_counterexamples_A_B_and_exp_margin_verified": True,
+        "digest": sha256("|".join(records).encode("utf-8")).hexdigest()[:16],
+    }
+
+
+# ===========================================================================
+# MODULE 10: PIGEONHOLE-PROJECTION SUBLINEAR-PRIME BREAKTHROUGH, DAVENPORT
+#            UPPER BOUNDS, & NONLINEAR ADAPTIVE SINGLE-PRIME DICHOTOMY
+# ===========================================================================
+
+def _pigeonhole_recurrence_lb(q, n):
+    """Exact integer lower bound from Theorem 6:
+    R_q(0) = 1, R_q(k) >= R_q(k-1) + ceil(R_q(k-1)/(q-1)) for k = 1..n."""
+    r_val = 1
+    m = q - 1
+    for _ in range(n):
+        r_val = r_val + ((r_val + m - 1) // m)
+    return r_val
+
+
+def _sympair_exact_binom_lb(q, n):
+    """Exact integer ceiling of Theorem 5 symmetric-pair bound for quantitative comparison."""
+    best = 1
+    two_n = 1 << n
+    comb = [binom_int(n, j) for j in range(n + 1)]
+    for k in range(n):
+        d = (n + k) >> 1
+        tail = sum(comb[d + 1:])
+        num = int_pow(q - 1, k + 1) * tail
+        den = int_pow(q - 2, k + 1) * two_n
+        ceil_val = (num + den - 1) // den
+        if ceil_val > best:
+            best = ceil_val
+    return best
+
+
+def _exact_block_product_ub(q, n):
+    """Exact Corollary 1 block-product upper bound prod_i (k_i + 1) with k_i <= q-1."""
+    rem = n
+    m = q - 1
+    prod = 1
+    while rem > 0:
+        b = m if rem >= m else rem
+        prod *= (b + 1)
+        rem -= b
+    return prod
+
+
+def run_module_10_sublinear_prime_pigeonhole_and_nonlinear():
+    set_section("M10_SUBLINEAR_PRIME_PIGEONHOLE_AND_NONLINEAR_DICHOTOMY")
+    records = []
+
+    # Theorem 6: Exact R_q(k) = k + 1 (k < q) & Pigeonhole-Projection Recurrence
+    r3_seq = tuple(_pigeonhole_recurrence_lb(3, k) for k in range(11))
+    r5_seq = tuple(_pigeonhole_recurrence_lb(5, k) for k in range(11))
+    r7_seq = tuple(_pigeonhole_recurrence_lb(7, k) for k in range(11))
+    check(
+        r3_seq == (1, 2, 3, 5, 8, 12, 18, 27, 41, 62, 93)
+        and r5_seq == (1, 2, 3, 4, 5, 7, 9, 12, 15, 19, 24)
+        and r7_seq == (1, 2, 3, 4, 5, 6, 7, 9, 11, 13, 16),
+        "thm6_exact_pigeonhole_recurrence_sequences_q3_q5_q7",
+    )
+
+    cf_ok = True
+    for q_cf in (3, 5, 7, 11):
+        ratio = Fraction(q_cf, q_cf - 1)
+        for n_cf in range(1, 61):
+            rec_v = Fraction(_pigeonhole_recurrence_lb(q_cf, n_cf), 1)
+            geom_v = fpow(ratio, n_cf)
+            piecewise_v = (
+                Fraction(n_cf + 1, 1)
+                if n_cf <= q_cf - 1
+                else Fraction(q_cf, 1) * fpow(ratio, n_cf - (q_cf - 1))
+            )
+            if rec_v < piecewise_v or piecewise_v < geom_v:
+                cf_ok = False
+                break
+        record_inner_witness(60)
+    check(cf_ok, "thm6_piecewise_and_universal_geom_bounds_all_q3_5_7_11_n1_to_60")
+
+    low_n_cases = (
+        (5, 1, 2, Fraction(64, 25), Fraction(5, 4)),
+        (5, 2, 3, Fraction(16, 5), Fraction(25, 16)),
+        (7, 4, 5, Fraction(36, 7), Fraction(2401, 1296)),
+    )
+    low_n_ok = True
+    for q_f, n_f, exact_r, bad_unguarded, valid_geom in low_n_cases:
+        rec_f = _pigeonhole_recurrence_lb(q_f, n_f)
+        unguarded_f = Fraction(q_f, 1) * fpow(Fraction(q_f, q_f - 1), n_f - (q_f - 1))
+        geom_f = fpow(Fraction(q_f, q_f - 1), n_f)
+        if not (
+            rec_f == exact_r
+            and unguarded_f == bad_unguarded
+            and unguarded_f > Fraction(exact_r, 1)
+            and geom_f == valid_geom
+            and Fraction(exact_r, 1) > geom_f
+        ):
+            low_n_ok = False
+    check(low_n_ok, "thm6_piecewise_equality_vs_unguarded_violation_and_geom_strictness_5_1_5_2_7_4")
+
+    balls_2_5 = build_rank_balls_fq(2, 5, 2)
+    chi_11_q5 = (1, 4, 4, 1)
+    check(
+        len(balls_2_5[1]) == 101
+        and (chi_11_q5 not in balls_2_5[2]),
+        "thm6_exact_R5_2_equals_3_via_complete_S2_ball_in_F5_4",
+    )
+    record_inner_witness(len(balls_2_5[1]) * (len(balls_2_5[1]) - 1))
+
+    rs_3_120 = _sympair_exact_binom_lb(3, 120)
+    new_3_120 = _pigeonhole_recurrence_lb(3, 120)
+    rs_5_250 = _sympair_exact_binom_lb(5, 250)
+    new_5_250 = _pigeonhole_recurrence_lb(5, 250)
+    rs_7_400 = _sympair_exact_binom_lb(7, 400)
+    new_7_400 = _pigeonhole_recurrence_lb(7, 400)
+    rs_11_200 = _sympair_exact_binom_lb(11, 200)
+    new_11_200 = _pigeonhole_recurrence_lb(11, 200)
+    check(
+        rs_3_120 == 51054169252
+        and new_3_120 > rs_3_120 * int_pow(10, 10)
+        and rs_5_250 == 3173
+        and new_5_250 > rs_5_250 * int_pow(10, 20)
+        and rs_7_400 == 96
+        and new_7_400 > rs_7_400 * int_pow(10, 24)
+        and rs_11_200 == 1
+        and new_11_200 > int_pow(10, 8),
+        "thm6_massive_domination_over_thm5_and_sublinear_q11_n200_breakthrough",
+    )
+
+    # Theorem 7 (Part 1): Minimal-Zero-Sum / Davenport Upper Bound R_q(d(q-2)+1) <= (q-1)^d + 1
+    dav_summary = {}
+    for q_d, d_d in ((3, 2), (3, 3), (3, 4), (5, 2), (5, 3), (7, 2)):
+        m_d = q_d - 1
+        vecs = []
+        for i in range(d_d):
+            e_i = tuple(1 if j == i else 0 for j in range(d_d))
+            for _ in range(m_d - 1):
+                vecs.append(e_i)
+        vecs.append((1,) * d_d)
+        n_d = len(vecs)
+        min_zs_ok = True
+        for mask_s in range(1, (1 << n_d) - 1):
+            tot = [0] * d_d
+            for j in range(n_d):
+                if (mask_s >> j) & 1:
+                    for i in range(d_d):
+                        tot[i] = (tot[i] + vecs[j][i]) % m_d
+            if all(t == 0 for t in tot):
+                min_zs_ok = False
+                break
+        full_zero = all((sum(v[i] for v in vecs) % m_d) == 0 for i in range(d_d))
+        q_cnt = int_pow(m_d, d_d) + 1
+        bp_ub = _exact_block_product_ub(q_d, n_d)
+        extra_ok = True
+        if q_d == 3 and d_d == 4:
+            # At (q=3, d=4, n=5): Davenport gives 17 < 18 (block-product), while tensoring (3+2) gives 5*3 = 15 < 17
+            extra_ok = (q_cnt == 17 and bp_ub == 18 and 5 * 3 == 15 and 15 < q_cnt < bp_ub)
+        check(
+            n_d == d_d * (q_d - 2) + 1 and min_zs_ok and full_zero and q_cnt <= bp_ub
+            and (d_d != 2 or q_cnt < bp_ub) and extra_ok,
+            f"thm7_davenport_minimal_zero_sum_q{q_d}_d{d_d}_n{n_d}_{q_cnt}_vs_bp{bp_ub}",
+        )
+        record_inner_witness(1 << n_d)
+        dav_summary[f"q{q_d}_d{d_d}_n{n_d}"] = (q_cnt, bp_ub)
+
+    pts_3_3 = (((1, 1, 1), 2), ((1, 2, 2), 2), ((2, 1, 2), 2), ((2, 2, 1), 2), ((0, 0, 0), 1))
+    pts_6_3 = tuple((z1 + z2, (c1 * c2) % 3) for z1, c1 in pts_3_3 for z2, c2 in pts_3_3)
+    chi_6 = tuple(1 if (popcount(x) & 1) == 0 else -1 for x in range(64))
+    dav6_ok = True
+    for x_b in range(64):
+        tbl = tuple(1 if i == x_b else 0 for i in range(64))
+        orc = TrackedMLEOracle(tbl, 6, 3)
+        est = sum(c * orc.query(z) for z, c in pts_6_3) % 3
+        if len(orc.queries) != 25 or est != (chi_6[x_b] % 3):
+            dav6_ok = False
+            break
+    bent6 = tuple(
+        1 if ((((x >> 5) & 1) & ((x >> 4) & 1)) ^ (((x >> 3) & 1) & ((x >> 2) & 1)) ^ (((x >> 1) & 1) & (x & 1))) == 0 else -1
+        for x in range(64)
+    )
+    orc_b6 = TrackedMLEOracle(bent6, 6, 3)
+    est_b6 = sum(c * orc_b6.query(z) for z, c in pts_6_3) % 3
+    w_b6_true = sum(bent6[x] * chi_6[x] for x in range(64))
+    record_inner_witness(65 * 25)
+    check(
+        len(pts_6_3) == 25 and 25 < _exact_block_product_ub(3, 6)
+        and int_pow(5, 2) < int_pow(3, 3)
+        and dav6_ok
+        and len(orc_b6.queries) == 25
+        and est_b6 == (w_b6_true % 3),
+        "thm7_live_metered_davenport_3plus3_n6_q3_25q_beats_27q_all_64_basis_and_bent",
+    )
+
+    vecs_7_5 = ((1, 0), (1, 0), (1, 0), (0, 1), (0, 1), (0, 1), (1, 1))
+    pts_7_5 = []
+    for x0 in range(4):
+        for x1 in range(4):
+            z_pt = tuple((2 * mod_pow(2, (x0 * v0 + x1 * v1) % 4, 5)) % 5 for v0, v1 in vecs_7_5)
+            pts_7_5.append((z_pt, 3))
+    pts_7_5.append(((0,) * 7, 2))
+    pts_7_5 = tuple(pts_7_5)
+    chi_7 = tuple(1 if (popcount(x) & 1) == 0 else -1 for x in range(128))
+    dav7_ok = True
+    for x_b in range(128):
+        tbl = tuple(1 if i == x_b else 0 for i in range(128))
+        orc = TrackedMLEOracle(tbl, 7, 5)
+        est = sum(c * orc.query(z) for z, c in pts_7_5) % 5
+        if len(orc.queries) != 17 or est != (chi_7[x_b] % 5):
+            dav7_ok = False
+            break
+    record_inner_witness(128 * 17)
+    check(
+        len(pts_7_5) == 17 and 17 < _exact_block_product_ub(5, 7) and dav7_ok,
+        "thm7_live_metered_davenport_n7_q5_17q_beats_20q_all_128_basis_tables",
+    )
+
+    # Theorem 7 (Parts 2--4): Exhaustive Deterministic Nonlinear & Adaptive Single-Prime Dichotomy
+    def _adaptive_tree_exists(resp_rows, tvals, idx_subset, max_d):
+        n_q = len(resp_rows)
+        memo = {}
+
+        def solve(idxs, d):
+            t0 = tvals[idxs[0]]
+            if all(tvals[i] == t0 for i in idxs):
+                return True
+            if d == 0:
+                return False
+            key = (idxs, d)
+            if key in memo:
+                return memo[key]
+            for zi in range(n_q):
+                b0, b1, b2 = [], [], []
+                row = resp_rows[zi]
+                for i in idxs:
+                    rv = row[i]
+                    if rv == 0:
+                        b0.append(i)
+                    elif rv == 1:
+                        b1.append(i)
+                    else:
+                        b2.append(i)
+                ne = [tuple(b) for b in (b0, b1, b2) if b]
+                if len(ne) <= 1:
+                    continue
+                ne.sort(key=len)
+                if all(solve(sub, d - 1) for sub in ne):
+                    memo[key] = True
+                    return True
+            memo[key] = False
+            return False
+
+        return solve(idx_subset, max_d)
+
+    tbls2 = list(itertools.product((1, -1), repeat=4))
+    chi2_pm = (1, -1, -1, 1)
+    w2_mod3 = tuple(sum(f[x] * chi2_pm[x] for x in range(4)) % 3 for f in tbls2)
+    qpts2 = list(itertools.product(range(3), repeat=2))
+    resp2 = [tuple(sum(ml_tensor_vec(z, 3)[x] * f[x] for x in range(4)) % 3 for f in tbls2) for z in qpts2]
+    all2 = tuple(range(16))
+    check(
+        (not _adaptive_tree_exists(resp2, w2_mod3, all2, 2))
+        and _adaptive_tree_exists(resp2, w2_mod3, all2, 3),
+        "thm7_n2_q3_exact_adaptive_boolean_depth_equals_3",
+    )
+
+    tbls3 = list(itertools.product((1, -1), repeat=8))
+    chi3_pm = tuple(1 if (popcount(x) & 1) == 0 else -1 for x in range(8))
+    w3_int = tuple(sum(f[x] * chi3_pm[x] for x in range(8)) for f in tbls3)
+    w3_mod3 = tuple(v % 3 for v in w3_int)
+    w3_is0_mod3 = tuple(1 if (v % 3 == 0) else 0 for v in w3_int)
+    w3_gap4_t = tuple(1 if abs(v) >= 4 else 0 for v in w3_int)
+    w3_sign_t = tuple(1 if v > 0 else 0 for v in w3_int)
+    w3_gap8_t = tuple(1 if abs(v) == 8 else 0 for v in w3_int)
+
+    qpts3 = list(itertools.product(range(3), repeat=3))
+    resp3 = [tuple(sum(ml_tensor_vec(z, 3)[x] * f[x] for x in range(8)) % 3 for f in tbls3) for z in qpts3]
+    all3 = tuple(range(256))
+    gap4_idx = tuple(i for i in range(256) if abs(w3_int[i]) >= 4 or w3_int[i] == 0)
+    sign_idx = tuple(i for i in range(256) if w3_int[i] != 0)
+    gap8_idx = tuple(i for i in range(256) if abs(w3_int[i]) == 8 or w3_int[i] == 0)
+
+    check(
+        not _adaptive_tree_exists(resp3, w3_mod3, all3, 4),
+        "thm7_n3_q3_exact_mod3_impossible_adaptive_depth_4",
+    )
+    check(
+        not _adaptive_tree_exists(resp3, w3_is0_mod3, all3, 4),
+        "thm7_n3_q3_binary_mod3_zero_impossible_adaptive_depth_4",
+    )
+    check(
+        len(gap4_idx) == 144 and (not _adaptive_tree_exists(resp3, w3_gap4_t, gap4_idx, 4)),
+        "thm7_n3_q3_gap_half_impossible_adaptive_depth_4",
+    )
+    check(
+        len(sign_idx) == 186 and (not _adaptive_tree_exists(resp3, w3_sign_t, sign_idx, 4)),
+        "thm7_n3_q3_sign_impossible_adaptive_depth_4",
+    )
+    record_inner_witness(len(all3) + len(all3) + len(gap4_idx) + len(sign_idx))
+
+    gap8_depth3_imp = not _adaptive_tree_exists(resp3, w3_gap8_t, gap8_idx, 3)
+    nl_q4 = ((0, 0, 0), (0, 0, 1), (1, 1, 0), (2, 2, 0))
+    nl_ok = True
+    yes_cnt = 0
+    no_cnt = 0
+    for idx_t in gap8_idx:
+        f_t = tbls3[idx_t]
+        orc = TrackedMLEOracle(f_t, 3, 3)
+        r1, r2, r3, r4 = (orc.query(z) for z in nl_q4)
+        p1 = (1 - (r1 + r2) * (r1 + r2)) % 3
+        p2 = (1 - (r1 - r3) * (r1 - r3)) % 3
+        p3 = (1 - r4 * r4) % 3
+        pred = (p1 * p2 * p3) % 3
+        want = w3_gap8_t[idx_t]
+        if len(orc.queries) != 4 or pred != want:
+            nl_ok = False
+            break
+        if want == 1:
+            yes_cnt += 1
+        else:
+            no_cnt += 1
+    f_chi3_fq = tuple(v % 3 for v in chi3_pm)
+    f_fake_zero_w = tuple((f_chi3_fq[x] + (2 if x == 7 else 0)) % 3 for x in range(8))
+    sigs_chi = tuple(eval_mle_mod_q(f_chi3_fq, z, 3) for z in nl_q4)
+    sigs_fake = tuple(eval_mle_mod_q(f_fake_zero_w, z, 3) for z in nl_q4)
+    w_fake_mod3 = sum(f_fake_zero_w[x] * chi3_pm[x] for x in range(8)) % 3
+    record_inner_witness(72 * 4)
+    check(
+        gap8_depth3_imp
+        and nl_ok
+        and yes_cnt == 2
+        and no_cnt == 70
+        and sigs_chi == (1, 2, 1, 0)
+        and sigs_fake == sigs_chi
+        and w_fake_mod3 == 0,
+        "thm7_nonlinear_4q_booleanity_forcing_beats_rank5_vs_field_valued_collision",
+    )
+
+    records.append(
+        f"M10|REC:{r3_seq[:6]},{r5_seq[:6]}|DOM:{new_3_120},{new_11_200}|DAV:{dav_summary}|NL4:OK"
+    )
+    return {
+        "pigeonhole_R3_0_to_10": r3_seq,
+        "pigeonhole_R5_0_to_10": r5_seq,
+        "piecewise_low_n_5_1_5_2_7_4_verified": True,
+        "R5_2_exact_verified": 3,
+        "R3_120_lb_digits": len(str(new_3_120)),
+        "R11_200_lb_beats_1e8": new_11_200,
+        "davenport_gadgets_vs_block_product": dav_summary,
+        "davenport_n6_q3_25q_beats_27q_64_basis_verified": True,
+        "davenport_n7_q5_17q_beats_20q_128_basis_verified": True,
+        "n3_q3_adaptive_depth4_impossible_4_targets": True,
+        "n3_q3_nonlinear_4q_gap8_beats_rank5_on_72_boolean_tables": True,
+        "digest": sha256("|".join(records).encode("utf-8")).hexdigest()[:16],
+    }
+
+
+# ===========================================================================
+# MODULE 11: NON-AFFINE HADAMARD DIFFERENCE-SET (BENT) SPECTRAL FORRELATION
+# ===========================================================================
+
+def run_module_11_nonaffine_bent_spectral_forrelation():
+    set_section("M11_NONAFFINE_BENT_SPECTRAL_FORRELATION")
+    records = []
+
+    pairs4 = tuple((i, j) for i in range(4) for j in range(i + 1, 4))
+    bent_list = []
+    for qm in range(64):
+        for lm in range(16):
+            f_vals = []
+            for x in range(16):
+                b0, b1, b2, b3 = (x & 1), ((x >> 1) & 1), ((x >> 2) & 1), ((x >> 3) & 1)
+                bits = (b0, b1, b2, b3)
+                d2 = 0
+                for idx, (i, j) in enumerate(pairs4):
+                    if (qm >> idx) & 1:
+                        d2 ^= (bits[i] & bits[j])
+                d1 = 0
+                for k in range(4):
+                    if (lm >> k) & 1:
+                        d1 ^= bits[k]
+                f_vals.append(1 if (d2 ^ d1) == 0 else -1)
+            W = walsh_hadamard_int(f_vals)
+            if W[0] == 4 and all((w == 4 or w == -4) for w in W):
+                dual = tuple(w // 4 for w in W)
+                S_f = tuple(1 if v == -1 else 0 for v in f_vals)
+                S_d = tuple(1 if v == -1 else 0 for v in dual)
+                bent_list.append((tuple(f_vals), dual, S_f, S_d))
+
+    M = len(bent_list)
+    sf_set = {S_f for _, _, S_f, _ in bent_list}
+    dual_closed = all(S_d in sf_set for _, _, _, S_d in bent_list)
+    check(M == 280 and dual_closed, "thm21_280_n4_bent_supports_closed_under_duality")
+
+    diffset_ok = True
+    joint_2pt_const_ok = True
+    antisym_prob_ok = True
+    for _, _, S_f, _ in bent_list:
+        if sum(S_f) != 6:
+            diffset_ok = False
+        for d in range(1, 16):
+            c00 = 0
+            c01 = 0
+            c10 = 0
+            c11 = 0
+            for a in range(16):
+                v0 = S_f[a]
+                vd = S_f[a ^ d]
+                if v0 == 0 and vd == 0:
+                    c00 += 1
+                elif v0 == 0 and vd == 1:
+                    c01 += 1
+                elif v0 == 1 and vd == 0:
+                    c10 += 1
+                else:
+                    c11 += 1
+            if c11 != 2:
+                diffset_ok = False
+            if (c00, c01, c10, c11) != (6, 4, 4, 2):
+                joint_2pt_const_ok = False
+            if Fraction(c01 + c10, 32) != Fraction(1, 4):
+                antisym_prob_ok = False
+    record_inner_witness(M * 15)
+    check(
+        diffset_ok and joint_2pt_const_ok and antisym_prob_ok,
+        "thm21_all_280_hadamard_16_6_2_diffsets_exact_0_gap_all_15_coherent_2q_directions",
+    )
+
+    W_supports = [walsh_hadamard_int(S_f) for _, _, S_f, _ in bent_list]
+    xs_supports = [tuple(x for x in range(16) if S_f[x] == 1) for _, _, S_f, _ in bent_list]
+    sf_to_idx = {S_f: i for i, (_, _, S_f, _) in enumerate(bent_list)}
+    dual_idx = [sf_to_idx[S_d] for _, _, _, S_d in bent_list]
+
+    def _spec_8k_mat(i_a, i_b):
+        xs = xs_supports[i_a]
+        wb = W_supports[i_b]
+        return [[wb[xi ^ xj] // 2 for xj in xs] for xi in xs]
+
+    p_yes_want = poly_mul_int((1, -8), poly_mul_int(poly_mul_int((1, -2), (1, -2)), poly_mul_int(poly_mul_int((1, -2), (1, -2)), (1, -2))))
+    p_no150_want = poly_mul_int((1, 0), poly_mul_int(poly_mul_int((1, -6), (1, -6)), poly_mul_int(poly_mul_int((1, -2), (1, -2)), (1, -2))))
+    p_no120_want = poly_mul_int((1, -6, 4), poly_mul_int((1, -6, 4), (1, -6, 4)))
+
+    yes_cp_ok = True
+    yes_witness_ok = True
+    for i in range(M):
+        j = dual_idx[i]
+        m8 = _spec_8k_mat(i, j)
+        if char_poly_faddeev_int(m8) != p_yes_want:
+            yes_cp_ok = False
+            break
+        v_sig = [1] + [m8[0][k] for k in range(1, 6)]
+        psi_16 = [0] * 16
+        for k, xk in enumerate(xs_supports[i]):
+            psi_16[xk] = v_sig[k]
+        h_psi = walsh_hadamard_int(psi_16)
+        S_B = bent_list[j][2]
+        if any(h_psi[y] != 0 for y in range(16) if S_B[y] == 0):
+            yes_witness_ok = False
+            break
+        if sum(h_psi[y] * h_psi[y] for y in range(16) if S_B[y] == 1) != 96:
+            yes_witness_ok = False
+            break
+    record_inner_witness(M)
+    check(yes_cp_ok and yes_witness_ok, "thm21_all_280_yes_pairs_exact_lam_max_1_and_100pct_hadamard_witness")
+
+    # Classify all 280 pairs in row 0 on the 6-dim support compression 8K|_{im Pi_{S_A}}
+    # (ambient 16x16 operator 8K multiplies each degree-6 char poly by lam^{10}).
+    no_class_counts = {"yes_like_1": 0, "no_3_4": 0, "no_quad_3_plus_sqrt5_over_8": 0}
+    sample_no150_m8 = None
+    sample_no120_m8 = None
+    for j in range(M):
+        m8 = _spec_8k_mat(0, j)
+        cp = char_poly_faddeev_int(m8)
+        if cp == p_yes_want:
+            no_class_counts["yes_like_1"] += 1
+        elif cp == p_no150_want:
+            no_class_counts["no_3_4"] += 1
+            if sample_no150_m8 is None:
+                sample_no150_m8 = m8
+        elif cp == p_no120_want:
+            no_class_counts["no_quad_3_plus_sqrt5_over_8"] += 1
+            if sample_no120_m8 is None:
+                sample_no120_m8 = m8
+        else:
+            raise RuntimeError("Unexpected NO bent characteristic polynomial")
+    psd_150, _ = ldl_check_psd_or_spd(
+        [[Fraction(6 - sample_no150_m8[a][b], 1) if a == b else Fraction(-sample_no150_m8[a][b], 1) for b in range(6)] for a in range(6)],
+        strict_spd=False,
+    )
+    spd_120, _ = ldl_check_psd_or_spd(
+        [[Fraction(6 - sample_no120_m8[a][b], 1) if a == b else Fraction(-sample_no120_m8[a][b], 1) for b in range(6)] for a in range(6)],
+        strict_spd=True,
+    )
+
+    # GL(4, F_2) transitivity + contragredient Hadamard intertwining across all 78,400 pairs
+    elem_pairs_12 = tuple((i, j) for i in range(4) for j in range(4) if i != j)
+    intertwine_ok = True
+    for i_t, j_t in elem_pairs_12:
+        for x_t in range(16):
+            ex = x_t ^ (((x_t >> j_t) & 1) << i_t)
+            for y_t in range(16):
+                ey = y_t ^ (((y_t >> i_t) & 1) << j_t)
+                if (popcount(ex & ey) & 1) != (popcount(x_t & y_t) & 1):
+                    intertwine_ok = False
+                    break
+            if not intertwine_ok:
+                break
+        if not intertwine_ok:
+            break
+    record_inner_witness(12 * 16 * 16)
+
+    bent_fset_all = {frozenset(xs) for xs in xs_supports}
+    stab_ok = True
+    for i_t, j_t in elem_pairs_12:
+        for S_fs in bent_fset_all:
+            img = frozenset((x ^ (((x >> j_t) & 1) << i_t)) for x in S_fs)
+            if img not in bent_fset_all:
+                stab_ok = False
+                break
+        if not stab_ok:
+            break
+    record_inner_witness(12 * M)
+
+    S0_fs = frozenset(xs_supports[0])
+    gl_orbit = {S0_fs}
+    worklist = [S0_fs]
+    while worklist:
+        cur_fs = worklist.pop()
+        for i_t, j_t in elem_pairs_12:
+            nxt_fs = frozenset((x ^ (((x >> j_t) & 1) << i_t)) for x in cur_fs)
+            if nxt_fs not in gl_orbit:
+                gl_orbit.add(nxt_fs)
+                worklist.append(nxt_fs)
+    check(
+        intertwine_ok and stab_ok and gl_orbit == bent_fset_all and len(gl_orbit) == 280,
+        "thm21_gl4_f2_transitivity_and_hadamard_intertwining_certifies_all_78400_char_polys",
+    )
+
+    high_pairs = [set() for _ in range(M)]
+    for i in range(M):
+        xs = xs_supports[i]
+        for j in range(M):
+            wb = W_supports[j]
+            v = (1, wb[xs[0] ^ xs[1]] // 2, wb[xs[0] ^ xs[2]] // 2, wb[xs[0] ^ xs[3]] // 2, wb[xs[0] ^ xs[4]] // 2, wb[xs[0] ^ xs[5]] // 2)
+            ok_r1 = True
+            for a in range(1, 6):
+                va = v[a]
+                xa = xs[a]
+                for b in range(a + 1, 6):
+                    if (wb[xa ^ xs[b]] // 2) != va * v[b]:
+                        ok_r1 = False
+                        break
+                if not ok_r1:
+                    break
+            if ok_r1:
+                high_pairs[i].add(j)
+    record_inner_witness(M * M)
+    all_high_10 = all(len(hp) == 10 and (dual_idx[i] in hp) for i, hp in enumerate(high_pairs))
+    check(
+        no_class_counts == {"yes_like_1": 10, "no_3_4": 150, "no_quad_3_plus_sqrt5_over_8": 120}
+        and psd_150 and spd_120 and all_high_10,
+        "thm21_strict_spectral_gap_1_vs_3_4_and_exact_1_28_overlap_all_78400_pairs",
+    )
+
+    expected_probes = (
+        (3, (0, 0, 0, 0), F0, F0, "bool_pt"),
+        (3, (2, 0, 0, 0), F0, F0, "nonbool_supp2"),
+        (3, (2, 2, 0, 0), Fraction(27, 784), Fraction(1, 28), "nonbool_supp4_2plane"),
+        (3, (2, 2, 2, 0), F0, F0, "nonbool_supp8"),
+        (3, (2, 2, 2, 2), F0, F0, "nonbool_supp16_sym"),
+        (5, (0, 0, 0, 0), F0, F0, "bool_pt"),
+        (5, (2, 2, 0, 0), Fraction(243, 12544), Fraction(9, 448), "nonbool_supp4_2plane"),
+        (5, (2, 2, 2, 2), Fraction(9243, 50176), Fraction(1027, 5376), "nonbool_supp16_sym"),
+        (7, (2, 2, 2, 2), Fraction(5433, 50176), Fraction(1811, 16128), "nonbool_supp16_sym"),
+    )
+    tvd_report = {}
+    for q_p, z_p, want_indep, want_strict, p_lbl in expected_probes:
+        L_p = ml_tensor_vec(z_p, q_p)
+        hA = []
+        for _, _, S_f, _ in bent_list:
+            cnt = [0] * q_p
+            for sh in range(16):
+                cnt[sum(L_p[x] * S_f[x ^ sh] for x in range(16)) % q_p] += 1
+            hA.append(tuple(cnt))
+        totA = [sum(h[r] for h in hA) for r in range(q_p)]
+        indep_num = 0
+        strict_num = 0
+        for rA in range(q_p):
+            for rB in range(q_p):
+                yes_sum = sum(hA[i][rA] * hA[dual_idx[i]][rB] for i in range(M))
+                indep_num += abs(M * yes_sum - totA[rA] * totA[rB])
+                n_strict = 0
+                for i in range(M):
+                    excl = sum(hA[j][rB] for j in high_pairs[i])
+                    n_strict += hA[i][rA] * (totA[rB] - excl)
+                strict_num += abs(270 * yes_sum - n_strict)
+        tvd_indep = Fraction(indep_num, 2 * M * M * 256)
+        tvd_strict = Fraction(strict_num, 2 * M * 270 * 256)
+        record_inner_witness(M * 16)
+        check(
+            tvd_indep == want_indep and tvd_strict == want_strict,
+            f"thm21_bent_tvd_q{q_p}_{p_lbl}_indep_{want_indep.numerator}_{want_indep.denominator}",
+        )
+        tvd_report[f"q{q_p}_{z_p}"] = (str(tvd_indep), str(tvd_strict))
+
+    L_2200 = ml_tensor_vec((2, 2, 0, 0), 3)
+    iso_hists = {True: set(), False: set()}
+    joint_iso = {(True, True): 0, (True, False): 0, (False, True): 0, (False, False): 0}
+    for f_vals, dual, S_f, _ in bent_list:
+        iso_a = (f_vals[0] * f_vals[4] * f_vals[8] * f_vals[12] == 1)
+        iso_b = (dual[0] * dual[4] * dual[8] * dual[12] == 1)
+        joint_iso[(iso_a, iso_b)] += 1
+        cnt = [0, 0, 0]
+        for sh in range(16):
+            cnt[sum(L_2200[x] * S_f[x ^ sh] for x in range(16)) % 3] += 1
+        iso_hists[iso_a].add(tuple(cnt))
+    analytic_tvd = Fraction(1, 2) * 4 * (Fraction(60, 280) - fpow(Fraction(120, 280), 2)) * fpow(Fraction(12, 16), 2)
+    check(
+        iso_hists[True] == {(4, 0, 12)}
+        and iso_hists[False] == {(4, 12, 0)}
+        and joint_iso == {(True, True): 60, (True, False): 60, (False, True): 60, (False, False): 100}
+        and analytic_tvd == Fraction(27, 784),
+        "thm21_exact_isotropic_2plane_mechanism_reproduces_27_784",
+    )
+
+    records.append(f"M11|BENT280|GAP:1_vs_3/4|Q2PT:0|ISO:60,60,60,100|TVD:{tvd_report}")
+    return {
+        "n4_bent_hadamard_16_6_2_count": M,
+        "yes_vs_strict_no_spectral_gap": ("1", "3/4"),
+        "gl4_f2_transitivity_all_78400_char_polys_certified": (2800, 42000, 33600),
+        "indep_no_yes_overlap": "1/28",
+        "reversible_1_1_quantum_point_gap_all_15_dirs": "0",
+        "classical_tvds_indep_vs_strict": tvd_report,
+        "isotropic_2plane_joint_counts": {f"{k[0]}_{k[1]}": v for k, v in sorted(joint_iso.items())},
+        "digest": sha256("|".join(records).encode("utf-8")).hexdigest()[:16],
+    }
+
+
+# ===========================================================================
+# MODULE 12: RANDOM-ORDER & UNIVERSAL-PERMUTATION 3-FOLD FORRELATION
+# ===========================================================================
+
+def _partial_parseval_bottleneck(f, n, perm):
+    """For coordinate ordering perm, return (max weighted-average relative variance over all
+    non-uniform branching depths j = 1..n-1, maximizing depth j)."""
+    n_len = 1 << n
+    f_perm = [0] * n_len
+    for u in range(n_len):
+        x = 0
+        for k in range(n):
+            if (u >> k) & 1:
+                x |= (1 << perm[k])
+        f_perm[u] = f[x]
+    best_rv = F0
+    best_j = -1
+    for j in range(1, n):
+        n_pre = 1 << j
+        n_suf = 1 << (n - j)
+        sum_z = [0] * n_pre
+        sum_z2 = [0] * n_pre
+        for s in range(n_suf):
+            sl = [f_perm[(s << j) | p] for p in range(n_pre)]
+            ws = walsh_hadamard_int(sl)
+            for y in range(n_pre):
+                zv = ws[y] * ws[y]
+                sum_z[y] += zv
+                sum_z2[y] += zv * zv
+        if len(set(sum_z)) > 1:
+            tot_m = sum(sum_z)
+            avg_rv = F0
+            for y in range(n_pre):
+                sz = sum_z[y]
+                if sz > 0:
+                    rv_y = Fraction(n_suf * sum_z2[y], sz * sz) - F1
+                    avg_rv = avg_rv + Fraction(sz, tot_m) * rv_y
+            if avg_rv > best_rv:
+                best_rv = avg_rv
+                best_j = j
+    return (best_rv, best_j)
+
+
+def run_module_12_random_and_universal_perm_3fold():
+    set_section("M12_RANDOM_AND_UNIVERSAL_PERM_3FOLD")
+    records = []
+
+    # Theorem 10 (Part 1): Exponential failure of coordinate-order randomization on block-product MM
+    f_mm4 = tuple(
+        1 if ((((x >> 0) & 1) & ((x >> 2) & 1)) ^ (((x >> 1) & 1) & (((x >> 2) & 1) ^ 1)) ^ (((x >> 2) & 1) & ((x >> 3) & 1))) == 0 else -1
+        for x in range(16)
+    )
+    subset_table = {}
+    factor2_count = 0
+    branch_and_f2_count = 0
+    all_mm4_subsets_const_and_exact = True
+    for mask in range(16):
+        pre = [i for i in range(4) if (mask >> i) & 1]
+        suf = [i for i in range(4) if not ((mask >> i) & 1)]
+        j = len(pre)
+        n_pre = 1 << j
+        n_suf = 1 << (4 - j)
+        sum_z = [0] * n_pre
+        sum_z2 = [0] * n_pre
+        for s in range(n_suf):
+            sl = []
+            for p in range(n_pre):
+                xv = 0
+                for idx, bp in enumerate(pre):
+                    if (p >> idx) & 1:
+                        xv |= (1 << bp)
+                for idx, bp in enumerate(suf):
+                    if (s >> idx) & 1:
+                        xv |= (1 << bp)
+                sl.append(f_mm4[xv])
+            ws = walsh_hadamard_int(sl)
+            for y in range(n_pre):
+                zv = ws[y] * ws[y]
+                sum_z[y] += zv
+                sum_z2[y] += zv * zv
+        is_unif = (len(set(sum_z)) == 1)
+        r2_vals = {Fraction(n_suf * sum_z2[y], sum_z[y] * sum_z[y]) for y in range(n_pre) if sum_z[y] > 0}
+        if len(r2_vals) != 1:
+            all_mm4_subsets_const_and_exact = False
+            break
+        r2 = next(iter(r2_vals))
+        u_in_pre = bool((mask >> 2) & 1)
+        want_r2 = Fraction(2, 1) if (j == 1 or ((not u_in_pre) and j >= 2)) else F1
+        if r2 != want_r2:
+            all_mm4_subsets_const_and_exact = False
+            break
+        if r2 == Fraction(2, 1):
+            factor2_count += 1
+            if not is_unif:
+                branch_and_f2_count += 1
+        subset_table[mask] = (is_unif, r2)
+
+    c_u1 = sum(1 for m_k in range(16) if subset_table[m_k][0] and subset_table[m_k][1] == F1)
+    c_u2 = sum(1 for m_k in range(16) if subset_table[m_k][0] and subset_table[m_k][1] == Fraction(2, 1))
+    c_n1 = sum(1 for m_k in range(16) if (not subset_table[m_k][0]) and subset_table[m_k][1] == F1)
+    c_n2 = sum(1 for m_k in range(16) if (not subset_table[m_k][0]) and subset_table[m_k][1] == Fraction(2, 1))
+    nonunif_masks = frozenset(m_k for m_k in range(16) if not subset_table[m_k][0])
+    record_inner_witness(16)
+    check(
+        all_mm4_subsets_const_and_exact
+        and (c_u1, c_u2, c_n1, c_n2) == (4, 4, 4, 4)
+        and factor2_count == 8
+        and branch_and_f2_count == 4
+        and nonunif_masks == frozenset((3, 7, 9, 10, 11, 13, 14, 15)),
+        "thm10_mm4_complete_16_subset_4_4_4_4_contingency_table",
+    )
+
+    mm4_zero = 0
+    for perm in itertools.permutations(range(4)):
+        rv, _ = _partial_parseval_bottleneck(f_mm4, 4, perm)
+        if rv == F0:
+            mm4_zero += 1
+    record_inner_witness(24)
+    check(mm4_zero == 12, "thm10_mm4_exact_12_of_24_zero_var_permutations")
+
+    f_mm8 = tuple(
+        1 if (
+            ((((x >> 0) & 1) & ((x >> 2) & 1)) ^ (((x >> 1) & 1) & (((x >> 2) & 1) ^ 1)) ^ (((x >> 2) & 1) & ((x >> 3) & 1)))
+            ^ ((((x >> 4) & 1) & ((x >> 6) & 1)) ^ (((x >> 5) & 1) & (((x >> 6) & 1) ^ 1)) ^ (((x >> 6) & 1) & ((x >> 7) & 1)))
+        ) == 0 else -1
+        for x in range(256)
+    )
+
+    def _mm8_product_bottleneck(perm):
+        m0 = 0
+        m1 = 0
+        worst_r2 = F1
+        for step in range(7):
+            bit = perm[step]
+            if bit < 4:
+                m0 |= (1 << bit)
+            else:
+                m1 |= (1 << (bit - 4))
+            u0, r0 = subset_table[m0]
+            u1, r1 = subset_table[m1]
+            if not (u0 and u1):
+                pr = r0 * r1
+                if pr > worst_r2:
+                    worst_r2 = pr
+        return worst_r2 - F1
+
+    cross_perms_8 = (
+        (0, 1, 2, 3, 4, 5, 6, 7),
+        (3, 2, 0, 1, 7, 6, 4, 5),
+        (2, 6, 0, 1, 3, 4, 5, 7),
+        (0, 4, 1, 5, 2, 6, 3, 7),
+        (0, 1, 3, 2, 6, 4, 5, 7),
+    )
+    cross_ok = True
+    for cp in cross_perms_8:
+        direct_rv, _ = _partial_parseval_bottleneck(f_mm8, 8, cp)
+        prod_rv = _mm8_product_bottleneck(cp)
+        if direct_rv != prod_rv:
+            cross_ok = False
+    check(cross_ok, "thm10_mm8_block_factorization_matches_direct_walsh_5_perms")
+
+    mm8_dist = {}
+    for perm in itertools.permutations(range(8)):
+        rv = _mm8_product_bottleneck(perm)
+        mm8_dist[rv] = mm8_dist.get(rv, 0) + 1
+    record_inner_witness(40320)
+    check(
+        mm8_dist == {F0: 5184, F1: 16704, Fraction(3, 1): 18432}
+        and Fraction(mm8_dist[F0], 40320) == Fraction(9, 70)
+        and Fraction(9, 70) < Fraction(1, 4),
+        "thm10_mm8_exact_all_40320_perms_zero_var_fraction_9_70",
+    )
+
+    def _rand_perm_exact_tail(r_val):
+        term1 = fpow(FHALF, r_val)
+        bin_sum = sum(binom_int(r_val, k) for k in range((r_val >> 2) + 1))
+        term2 = Fraction(bin_sum, 1 << r_val)
+        return Fraction(4 * r_val + 1, 1) * (term1 + term2)
+
+    def _rand_perm_weaker_34_tail(r_val):
+        term1 = fpow(Fraction(3, 4), r_val)
+        bin_sum = sum(binom_int(r_val, k) for k in range((r_val >> 2) + 1))
+        term2 = Fraction(bin_sum, 1 << r_val)
+        return Fraction(4 * r_val + 1, 1) * (term1 + term2)
+
+    w_r4_masks = (3, 5, 5, 5)
+    w_r4_card = sum(popcount(m_w) for m_w in w_r4_masks)
+    w_r4_nonunif = any(not subset_table[m_w][0] for m_w in w_r4_masks)
+    w_r4_K = sum(1 for m_w in w_r4_masks if subset_table[m_w][1] == Fraction(2, 1))
+    w_r4_relvar = int_pow(2, w_r4_K) - 1
+
+    tail_r32 = _rand_perm_exact_tail(32)
+    tail_r64 = _rand_perm_exact_tail(64)
+    tail_r128 = _rand_perm_exact_tail(128)
+    check(
+        tail_r32 < _rand_perm_weaker_34_tail(32)
+        and tail_r32 < Fraction(1, 2)
+        and tail_r64 < Fraction(1, 100)
+        and tail_r128 < Fraction(1, 250000)
+        and w_r4_card == 8
+        and w_r4_nonunif
+        and w_r4_K == 1
+        and w_r4_relvar == 1,
+        "thm10_random_perm_mm_sharper_half_r_tail_and_r4_boundary_witness_3_5_5_5",
+    )
+
+    # Theorem 10 (Part 2): Finite single-function universal-permutation obstructions (0/n! easy orders)
+    sym_specs = (
+        (4, 0b10, F1, Fraction(5, 2), Fraction(1, 4)),
+        (6, 0b101, Fraction(15, 13), Fraction(287, 32), Fraction(1, 4)),
+        (8, 0b11010, Fraction(331, 265), Fraction(1583, 512), Fraction(25, 1024)),
+    )
+    sym_out = {}
+    for n_s, m_s, want_rv, want_ey3, want_mfh2 in sym_specs:
+        n_len_s = 1 << n_s
+        f_s = tuple(1 if ((m_s >> popcount(x)) & 1) == 0 else -1 for x in range(n_len_s))
+        w_s = walsh_hadamard_int(f_s)
+        ey3 = Fraction(sum(int_pow(w, 4) for w in w_s), int_pow(n_len_s, 3))
+        mfh2 = Fraction(max(w * w for w in w_s), n_len_s * n_len_s)
+        rv_id, _ = _partial_parseval_bottleneck(f_s, n_s, tuple(range(n_s)))
+        perm_check_ok = True
+        test_ps = list(itertools.permutations(range(4))) if n_s == 4 else [
+            tuple(reversed(range(n_s))),
+            tuple((i + 1) % n_s for i in range(n_s)),
+        ]
+        for tp in test_ps:
+            rv_t, _ = _partial_parseval_bottleneck(f_s, n_s, tp)
+            if rv_t != rv_id:
+                perm_check_ok = False
+        check(
+            rv_id == want_rv and ey3 == want_ey3 and mfh2 == want_mfh2 and perm_check_ok,
+            f"thm10_Sn_invariant_single_fn_n{n_s}_universal_rv_{want_rv.numerator}_{want_rv.denominator}",
+        )
+        sym_out[f"n{n_s}"] = (str(rv_id), str(ey3), str(mfh2))
+
+    f_4role_6 = []
+    for x in range(64):
+        s = x & 3
+        b = ((x >> 2) & 1, (x >> 3) & 1, (x >> 4) & 1, (x >> 5) & 1)
+        u = b[s]
+        x1 = b[(s + 1) & 3]
+        x2 = b[(s + 2) & 3]
+        v = b[(s + 3) & 3]
+        val = (x1 & u) ^ (x2 & (u ^ 1)) ^ (v & u)
+        f_4role_6.append(1 if val == 0 else -1)
+    f_4role_6 = tuple(f_4role_6)
+    w_4r6 = walsh_hadamard_int(f_4role_6)
+    ey3_4r6 = Fraction(sum(int_pow(w, 4) for w in w_4r6), int_pow(64, 3))
+    mfh2_4r6 = Fraction(max(w * w for w in w_4r6), 4096)
+    min_rv_4r6 = None
+    max_rv_4r6 = FM1
+    zero_4r6 = 0
+    for perm in itertools.permutations(range(6)):
+        rv, _ = _partial_parseval_bottleneck(f_4role_6, 6, perm)
+        if rv == F0:
+            zero_4r6 += 1
+        if min_rv_4r6 is None or rv < min_rv_4r6:
+            min_rv_4r6 = rv
+        if rv > max_rv_4r6:
+            max_rv_4r6 = rv
+    record_inner_witness(720)
+    check(
+        ey3_4r6 == Fraction(17, 2)
+        and mfh2_4r6 == Fraction(1, 4)
+        and zero_4r6 == 0
+        and min_rv_4r6 == F1
+        and max_rv_4r6 == Fraction(8, 5),
+        "thm10_4role_mm_n6_all_720_perms_zero_easy_min_rv_1_max_8_5",
+    )
+
+    f_4role_10 = []
+    for x in range(1024):
+        s = x & 3
+        blks = ((x >> 2) & 3, (x >> 4) & 3, (x >> 6) & 3, (x >> 8) & 3)
+        u = blks[s]
+        x1 = blks[(s + 1) & 3]
+        x2 = blks[(s + 2) & 3]
+        v = blks[(s + 3) & 3]
+        tau_u = (((u << 1) | (u >> 1)) & 3) ^ 3
+        c_u = u ^ (u >> 1)
+        ip = (popcount(x1 & u) + popcount(x2 & tau_u) + popcount(v & c_u)) & 1
+        f_4role_10.append(1 if ip == 0 else -1)
+    f_4role_10 = tuple(f_4role_10)
+    w_4r10 = walsh_hadamard_int(f_4role_10)
+    ey3_4r10 = Fraction(sum(int_pow(w, 4) for w in w_4r10), int_pow(1024, 3))
+    mfh2_4r10 = Fraction(max(w * w for w in w_4r10), 1024 * 1024)
+    adv_perms_10 = (
+        ("id_s_first", (0, 1, 2, 3, 4, 5, 6, 7, 8, 9), Fraction(66, 35)),
+        ("s_last", (2, 3, 4, 5, 6, 7, 8, 9, 0, 1), Fraction(4, 1)),
+        ("interleaved_s_first", (0, 1, 2, 4, 6, 8, 3, 5, 7, 9), Fraction(43459, 26880)),
+        ("interleaved_s_last", (2, 4, 6, 8, 3, 5, 7, 9, 0, 1), Fraction(499, 160)),
+        ("s_middle", (2, 3, 4, 5, 0, 1, 6, 7, 8, 9), Fraction(4, 1)),
+        ("alt_blocks", (2, 4, 0, 3, 5, 6, 8, 1, 7, 9), Fraction(1353, 448)),
+    )
+    adv10_ok = True
+    adv10_map = {}
+    for pname, perm, want_rv in adv_perms_10:
+        rv, _ = _partial_parseval_bottleneck(f_4role_10, 10, perm)
+        if rv != want_rv or rv <= Fraction(8, 5):
+            adv10_ok = False
+        adv10_map[pname] = str(rv)
+    check(
+        ey3_4r10 == Fraction(23, 2) and mfh2_4r10 == Fraction(1, 16) and adv10_ok,
+        "thm10_4role_mm_n10_6_adversarial_perms_all_gt_8_5_up_to_4",
+        category="structural_probe",
+    )
+
+    # Exact subset-DP over all 1,022 proper nonempty subsets covering ALL 10! = 3,628,800 permutations
+    mask_rv_10 = [F0] * 1024
+    for mask in range(1, 1023):
+        pre = [i for i in range(10) if (mask >> i) & 1]
+        suf = [i for i in range(10) if not ((mask >> i) & 1)]
+        j = len(pre)
+        n_pre = 1 << j
+        n_suf = 1 << (10 - j)
+        p_map = [0] * n_pre
+        for idx, bp in enumerate(pre):
+            step = 1 << idx
+            val = 1 << bp
+            for k in range(step):
+                p_map[k + step] = p_map[k] | val
+        s_map = [0] * n_suf
+        for idx, bp in enumerate(suf):
+            step = 1 << idx
+            val = 1 << bp
+            for k in range(step):
+                s_map[k + step] = s_map[k] | val
+        sum_z = [0] * n_pre
+        sum_z2 = [0] * n_pre
+        for sv in s_map:
+            sl = [f_4role_10[sv | pv] for pv in p_map]
+            h = 1
+            while h < n_pre:
+                st = h << 1
+                for i in range(0, n_pre, st):
+                    for k in range(i, i + h):
+                        a_v = sl[k]
+                        b_v = sl[k + h]
+                        sl[k] = a_v + b_v
+                        sl[k + h] = a_v - b_v
+                h = st
+            for y in range(n_pre):
+                zv = sl[y] * sl[y]
+                sum_z[y] += zv
+                sum_z2[y] += zv * zv
+        z0 = sum_z[0]
+        if any(zv != z0 for zv in sum_z):
+            tot_m = sum(sum_z)
+            avg_rv = F0
+            for y in range(n_pre):
+                sz = sum_z[y]
+                if sz > 0:
+                    avg_rv = avg_rv + Fraction(sz, tot_m) * (Fraction(n_suf * sum_z2[y], sz * sz) - F1)
+            mask_rv_10[mask] = avg_rv
+    dp_min_10 = [None] * 1024
+    dp_max_10 = [None] * 1024
+    dp_zero_10 = [0] * 1024
+    dp_cnt_10 = [0] * 1024
+    dp_min_10[0] = F0
+    dp_max_10[0] = F0
+    dp_zero_10[0] = 1
+    dp_cnt_10[0] = 1
+    for mask in range(1, 1024):
+        cur_rv = mask_rv_10[mask] if mask != 1023 else F0
+        mn = None
+        mx = None
+        zc = 0
+        pc = 0
+        m_rem = mask
+        while m_rem:
+            lsb = m_rem & -m_rem
+            prev = mask ^ lsb
+            c_min = dp_min_10[prev] if dp_min_10[prev] >= cur_rv else cur_rv
+            c_max = dp_max_10[prev] if dp_max_10[prev] >= cur_rv else cur_rv
+            if mn is None or c_min < mn:
+                mn = c_min
+            if mx is None or c_max > mx:
+                mx = c_max
+            if cur_rv == F0:
+                zc += dp_zero_10[prev]
+            pc += dp_cnt_10[prev]
+            m_rem ^= lsb
+        dp_min_10[mask] = mn
+        dp_max_10[mask] = mx
+        dp_zero_10[mask] = zc
+        dp_cnt_10[mask] = pc
+    record_inner_witness(1022)
+    check(
+        dp_cnt_10[1023] == 3628800
+        and dp_zero_10[1023] == 0
+        and dp_min_10[1023] == Fraction(31, 21)
+        and dp_max_10[1023] == Fraction(5, 1),
+        "thm10_4role_mm_n10_exhaustive_all_10_fact_perms_subset_dp",
+    )
+
+    f_cyc3 = tuple(
+        1 if (sum(((x >> i) & 1) & ((x >> ((i + 1) % 6)) & 1) & ((x >> ((i + 2) % 6)) & 1) for i in range(6)) & 1) == 0 else -1
+        for x in range(64)
+    )
+    min_cyc = None
+    max_cyc = FM1
+    zero_cyc = 0
+    for perm in itertools.permutations(range(6)):
+        rv, _ = _partial_parseval_bottleneck(f_cyc3, 6, perm)
+        if rv == F0:
+            zero_cyc += 1
+        if min_cyc is None or rv < min_cyc:
+            min_cyc = rv
+        if rv > max_cyc:
+            max_cyc = rv
+    record_inner_witness(720)
+    check(
+        zero_cyc == 0 and min_cyc == Fraction(9, 7) and max_cyc == Fraction(3, 1),
+        "thm10_cyclic_cubic_n6_all_720_perms_zero_easy_min_9_7_max_3",
+        category="structural_probe",
+    )
+
+    records.append(f"M12|MM8:9/70|SYM:{sym_out}|4R6:0/720,1,8/5|4R10:DP_0_31/21_5,{adv10_map}|CYC6:0/720,9/7,3")
+    return {
+        "mm4_zero_var_perm_frac": "12/24",
+        "mm8_zero_var_perm_frac_all_40320": "9/70",
+        "Sn_invariant_single_fns_n4_n6_n8": sym_out,
+        "four_role_mm_n6_all_720_perms_zero_min_max": (zero_4r6, str(min_rv_4r6), str(max_rv_4r6)),
+        "four_role_mm_n10_all_10_fact_perms_zero_min_max": (dp_zero_10[1023], str(dp_min_10[1023]), str(dp_max_10[1023])),
+        "four_role_mm_n10_6_adv_perms": adv10_map,
+        "cyclic_cubic_n6_all_720_perms_zero_min_max": (zero_cyc, str(min_cyc), str(max_cyc)),
+        "digest": sha256("|".join(records).encode("utf-8")).hexdigest()[:16],
+    }
+
+
+# ===========================================================================
 # Main Entrypoint
 # ===========================================================================
 
@@ -4625,22 +6490,27 @@ def main():
     r6 = run_module_6_spectral_forrelation_sumcheck_and_inversion()
     r7 = run_module_7_audited_ensembles_and_qcma_conditioning()
     r8 = run_module_8_interactive_proof_collapse_and_lattice()
+    r9 = run_module_9_harmonic_mean_and_boolean_tensor_fock()
+    r10 = run_module_10_sublinear_prime_pigeonhole_and_nonlinear()
+    r11 = run_module_11_nonaffine_bent_spectral_forrelation()
+    r12 = run_module_12_random_and_universal_perm_3fold()
     elapsed_ns = monotonic_ns() - t0
 
     canonical_payload = (
         f"SRC={r0['source_sha256']}|M1={r1}|M2={r2}|M3={r3}|M4={r4}"
-        f"|M5={r5}|M6={r6}|M7={r7}|M8={r8}"
+        f"|M5={r5}|M6={r6}|M7={r7}|M8={r8}|M9={r9}|M10={r10}|M11={r11}|M12={r12}"
         f"|CHECKS={_CHECK_COUNT}|SECTIONS={sorted(_SECTION_COUNTS.items())}"
         f"|CATS={sorted(_CATEGORY_COUNTS.items())}|INNER={_INNER_WITNESS_EVALS}"
     )
     payload_digest = sha256(canonical_payload.encode("utf-8")).hexdigest()
 
-    print("=== EXACT ZERO-FLOAT VERIFIER: FORRELATION ALGEBRIZATION & BOSONIC TENSOR-FOCK COMPRESSION (v1.0.0) ===")
+    print("=== EXACT ZERO-FLOAT VERIFIER: FORRELATION ALGEBRIZATION & BOSONIC TENSOR-FOCK COMPRESSION (v2.0.0) ===")
     print(f"python_version               : {sys.version.split()[0]}")
     print(f"source_sha256                : {r0['source_sha256']}")
     print(f"formal_coverage              : {PREPRINT_METADATA['formal_coverage']}")
     print(f"ordinary_bpp_vs_bqp          : {PREPRINT_METADATA['ordinary_bpp_vs_bqp']}")
     print(f"uncond_bqp_in_dip            : {PREPRINT_METADATA['unconditional_bqp_in_dip']}")
+    print(f"linear_prime_window          : {PREPRINT_METADATA['linear_prime_residual_window']}")
     print(f"single_prime_adaptive_sep    : {PREPRINT_METADATA['single_small_prime_adaptive_bpp_separation']}")
     print(f"three_fold_adaptive_sep      : {PREPRINT_METADATA['three_fold_large_field_adaptive_bpp_separation']}")
     print(f"algebrizing_qma_vs_qcma      : {PREPRINT_METADATA['algebrizing_qma_vs_qcma_status']}")
@@ -4653,6 +6523,10 @@ def main():
     print(f"m6_spectral_sumcheck_inv     : {r6}")
     print(f"m7_audited_ensembles_qcma    : {r7}")
     print(f"m8_ip_collapse_and_lattice   : {r8}")
+    print(f"m9_harmonic_bool_fock        : {r9}")
+    print(f"m10_sublinear_pigeonhole_nl  : {r10}")
+    print(f"m11_nonaffine_bent_spectral  : {r11}")
+    print(f"m12_random_univ_perm_3fold   : {r12}")
     print(f"section_checks               : {sorted(_SECTION_COUNTS.items())}")
     print(f"category_checks              : {sorted(_CATEGORY_COUNTS.items())}")
     print(f"inner_witness_evals          : {_INNER_WITNESS_EVALS}")
