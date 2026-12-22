@@ -62,9 +62,15 @@ Epistemic Scope:
     exact zero-float finite executable assertions; no Lean/Coq kernel proof).
   - Ordinary total-language BPP vs. BQP remains strictly open.
   - Unconditional BQP <= dIP remains strictly open.
-  - Residual linear-query prime window Omega(n/log n) <= q = o(n), general
-    bounded-error nonlinear adaptive single-small-prime BQP^O not<= BPP^{O~_q},
-    and general adaptive 3-fold Forrelation BQP^O not<= BPP^{O~} remain open.
+  - General algebrizing separation BQP^O not<= BPP^{O~} (with multilinear
+    extensions) is ALREADY ESTABLISHED by Aaronson-Wigderson (2009, Thm 5.11(v);
+    cf. Girish-Raz-Tal 2022 for fixed-prime lifted communication inputs).
+  - Narrower problem-specific questions that remain open: the residual
+    linear-rank prime window Omega(n/log n) <= q = o(n); the bounded-error
+    adaptive canonical-MLE query complexity of directly supplied 2-fold
+    Gap-Forrelation over a fixed odd prime (and nonlinear randomized complexity
+    of Theorem 7's specific Walsh targets); and adaptive canonical-MLE query
+    complexity of directly supplied 3-fold Forrelation over large fields.
   - Unconditional algebrizing QMA^O not<= QCMA^{O~} remains strictly open.
 """
 
@@ -90,8 +96,8 @@ PREPRINT_METADATA = {
     "ordinary_bpp_vs_bqp": "STRICTLY_OPEN",
     "unconditional_bqp_in_dip": "STRICTLY_OPEN",
     "linear_prime_residual_window": "Omega(n/log n) <= q = o(n) STRICTLY_OPEN",
-    "single_small_prime_adaptive_bpp_separation": "STRICTLY_OPEN",
-    "three_fold_large_field_adaptive_bpp_separation": "STRICTLY_OPEN",
+    "direct_2fold_forrelation_fixed_prime_adaptive_mle": "OPEN (general BQP^O not<= BPP^{O~} proved in AW09 Thm 5.11(v))",
+    "direct_3fold_forrelation_large_field_adaptive_mle": "OPEN (general BQP^O not<= BPP^{O~} proved in AW09 Thm 5.11(v))",
     "algebrizing_qma_vs_qcma_status": "STRICTLY_OPEN",
 }
 
@@ -2468,16 +2474,32 @@ def run_module_3_small_field_crt_and_rs_bound():
 
     crt_scaling = {}
     all_linear_bound = True
+    # Check small-dimension balanced (Q > 2^{n+1}) vs parity-aware (Q > 2^n) stopping primes at n = 1, 2
+    bal_n1_ps, bal_n1_prod = _first_crt_primes_above(3, 1 << 2)
+    bal_n2_ps, bal_n2_prod = _first_crt_primes_above(4, 1 << 3)
+    par_n1_ps, par_n1_prod = _first_crt_primes_above(3, 1 << 1)
+    par_n2_ps, par_n2_prod = _first_crt_primes_above(4, 1 << 2)
+    small_n_both_ok = (
+        bal_n1_ps == (3, 5) and bal_n1_prod == 15 > 4 and bal_n1_ps[-1] <= 6
+        and bal_n2_ps == (5, 7) and bal_n2_prod == 35 > 8 and bal_n2_ps[-1] <= 9
+        and par_n1_ps == (3,) and par_n1_prod == 3 > 2 and par_n1_ps[-1] <= 6
+        and par_n2_ps == (5,) and par_n2_prod == 5 > 4 and par_n2_ps[-1] <= 9
+    )
     for n_s in range(3, 121):
         ps_s, prod_s = _first_crt_primes_above(n_s + 2, 1 << (n_s + 1))
-        if ps_s[-1] > 3 * n_s or prod_s <= (1 << (n_s + 1)):
+        ps_p, prod_p = _first_crt_primes_above(n_s + 2, 1 << n_s)
+        if (
+            ps_s[-1] > 3 * n_s or prod_s <= (1 << (n_s + 1))
+            or ps_p[-1] > 3 * n_s or prod_p <= (1 << n_s)
+        ):
             all_linear_bound = False
             break
         if n_s in (4, 6, 8, 10, 20, 40, 80, 120):
             crt_scaling[n_s] = (len(ps_s), ps_s[0], ps_s[-1])
-    record_inner_witness(118)
+    record_inner_witness(4 + 118)
     check(
-        all_linear_bound
+        small_n_both_ok
+        and all_linear_bound
         and crt_scaling[4] == (2, 7, 11)
         and crt_scaling[6] == (2, 11, 13)
         and crt_scaling[8] == (3, 11, 17)
@@ -2486,7 +2508,7 @@ def run_module_3_small_field_crt_and_rs_bound():
         and crt_scaling[40] == (8, 43, 73)
         and crt_scaling[80] == (12, 83, 139)
         and crt_scaling[120] == (17, 127, 211),
-        "thm3_crt_linear_prime_ceiling_le_3n_all_n_3_to_120",
+        "thm3_crt_linear_prime_ceiling_le_3n_all_n_3_to_120_and_n1_n2_bal_vs_par",
     )
 
     crt_live = {}
@@ -4564,13 +4586,29 @@ def run_module_7_audited_ensembles_and_qcma_conditioning():
         "prop2_nonaffine_delocalized_n6_rayleigh_43_56_and_rank1_tensor_inner_product",
     )
 
-    # Lemma 1: 2-witness quantifier-order counterexample & 10 numerical contradiction witnesses
+    # Lemma 1: 1-witness-bit (1/2 soundness) AND stronger 2-witness-bit (1/4 < 1/3 standard QCMA soundness)
+    # quantifier-order counterexamples & 10 numerical contradiction witnesses
     yes_2w = ((F1, F0), (F0, F1))
     no_2w = (FHALF, FHALF)
     fixed_disc_0 = fdiv(yes_2w[0][0] + yes_2w[1][0], 2) - no_2w[0]
     fixed_disc_1 = fdiv(yes_2w[0][1] + yes_2w[1][1], 2) - no_2w[1]
     ey_max_2w = fdiv(max(yes_2w[0]) + max(yes_2w[1]), 2)
     en_max_2w = max(no_2w)
+
+    yes_4w = (
+        (F1, F0, F0, F0),
+        (F0, F1, F0, F0),
+        (F0, F0, F1, F0),
+        (F0, F0, F0, F1),
+    )
+    no_4w = (Fraction(1, 4), Fraction(1, 4), Fraction(1, 4), Fraction(1, 4))
+    fixed_discs_4w = tuple(
+        fdiv(sum((yes_4w[inst][w_i] for inst in range(4)), F0), 4) - no_4w[w_i]
+        for w_i in range(4)
+    )
+    ey_pt_min_max_4w = min(max(row) for row in yes_4w)
+    en_pt_max_4w = max(no_4w)
+
     amp_ok = True
     for m_w in range(1, 11):
         pow_w = 1 << m_w
@@ -4586,8 +4624,12 @@ def run_module_7_audited_ensembles_and_qcma_conditioning():
         and fixed_disc_1 == F0
         and ey_max_2w == F1
         and en_max_2w == FHALF
+        and fixed_discs_4w == (F0, F0, F0, F0)
+        and ey_pt_min_max_4w == F1
+        and en_pt_max_4w == Fraction(1, 4)
+        and en_pt_max_4w < Fraction(1, 3)
         and amp_ok,
-        "lem1_2witness_quantifier_counterexample_and_10_contradiction_witnesses",
+        "lem1_1bit_and_2bit_quantifier_counterexamples_and_10_contradiction_witnesses",
     )
 
     records.append(f"M7|N4:{n4_tvds}|N6:{n6_tvds}|Q2:{gap_n4_q},{q2_n6_gaps}|MID22|LEM1:OK|NS8:{ray_ns},{ip_a},{ip_b}")
@@ -5500,28 +5542,77 @@ def run_module_9_harmonic_mean_and_boolean_tensor_fock():
             hm_q_ok = False
     check(hm_q_ok, "thm15_full_group_harmonic_mean_vs_half_opnorm_hyperplane_and_general_alpha")
 
+    def _certify_exact_extrema_and_harmonic_mean(mat, vec_max, vec_min, want_lmax, want_lmin):
+        """Certify exact spectral extrema via coordinatewise eigenvector attainment + LDL enclosure,
+        and derive the reduced harmonic mean strictly from the observed exact Rayleigh quotients."""
+        dim = len(mat)
+        mv_max = [sum((mat[i][j] * vec_max[j] for j in range(dim)), F0) for i in range(dim)]
+        mv_min = [sum((mat[i][j] * vec_min[j] for j in range(dim)), F0) for i in range(dim)]
+        norm2_max = sum((v * v for v in vec_max), F0)
+        norm2_min = sum((v * v for v in vec_min), F0)
+        if norm2_max == F0 or norm2_min == F0:
+            raise RuntimeError("ZERO_EIGENVECTOR_INPUT")
+        lmax_obs = fdiv(sum((vec_max[i] * mv_max[i] for i in range(dim)), F0), norm2_max)
+        lmin_obs = fdiv(sum((vec_min[i] * mv_min[i] for i in range(dim)), F0), norm2_min)
+        for i in range(dim):
+            if mv_max[i] != lmax_obs * vec_max[i]:
+                raise RuntimeError("EIGENVECTOR_MAX_ATTAINMENT_FAILED")
+            if mv_min[i] != lmin_obs * vec_min[i]:
+                raise RuntimeError("EIGENVECTOR_MIN_ATTAINMENT_FAILED")
+        psd_top, _ = ldl_check_psd_or_spd(
+            [[(lmax_obs - mat[i][j]) if i == j else (-mat[i][j]) for j in range(dim)] for i in range(dim)],
+            strict_spd=False,
+        )
+        psd_bot, _ = ldl_check_psd_or_spd(
+            [[(mat[i][j] - lmin_obs) if i == j else mat[i][j] for j in range(dim)] for i in range(dim)],
+            strict_spd=False,
+        )
+        if not (psd_top and psd_bot):
+            raise RuntimeError("LDL_SPECTRAL_ENCLOSURE_FAILED")
+        if not (lmax_obs > F0 and lmin_obs < F0):
+            raise RuntimeError("NONSTRICT_SPECTRAL_EXTREMA")
+        if lmax_obs != want_lmax or lmin_obs != want_lmin:
+            raise RuntimeError("SPECTRAL_EXTREMA_MISMATCH")
+        a_obs = lmax_obs
+        b_obs = -lmin_obs
+        hm_obs = fdiv(a_obs * b_obs, a_obs + b_obs)
+        return (lmax_obs, lmin_obs, hm_obs)
+
     m_dense_19 = [[F0 if i == j else eps for j in range(19)] for i in range(19)]
-    psd_top_dense, _ = ldl_check_psd_or_spd(
-        [[(18 * eps - m_dense_19[i][j]) if i == j else (-m_dense_19[i][j]) for j in range(19)] for i in range(19)],
-        strict_spd=False,
+    v_dense_max = tuple(F1 for _ in range(19))
+    v_dense_min = (F1, FM1) + tuple(F0 for _ in range(17))
+    lmax_dense_obs, lmin_dense_obs, hm_dense_19 = _certify_exact_extrema_and_harmonic_mean(
+        m_dense_19, v_dense_max, v_dense_min, 18 * eps, -eps
     )
-    psd_bot_dense, _ = ldl_check_psd_or_spd(
-        [[(m_dense_19[i][j] + eps) if i == j else m_dense_19[i][j] for j in range(19)] for i in range(19)],
-        strict_spd=False,
-    )
-    row0_sum_dense = sum(m_dense_19[0], F0)
-    hm_dense_19 = fdiv((18 * eps) * eps, 19 * eps)
 
     m_bip_18 = [[eps if ((i < 9) != (j < 9)) else F0 for j in range(18)] for i in range(18)]
-    psd_top_bip, _ = ldl_check_psd_or_spd(
-        [[(9 * eps - m_bip_18[i][j]) if i == j else (-m_bip_18[i][j]) for j in range(18)] for i in range(18)],
-        strict_spd=False,
+    v_bip_max = tuple(F1 for _ in range(18))
+    v_bip_min = tuple(F1 if i < 9 else FM1 for i in range(18))
+    lmax_bip_obs, lmin_bip_obs, hm_bip_18 = _certify_exact_extrema_and_harmonic_mean(
+        m_bip_18, v_bip_max, v_bip_min, 9 * eps, -9 * eps
     )
-    psd_bot_bip, _ = ldl_check_psd_or_spd(
-        [[(m_bip_18[i][j] + 9 * eps) if i == j else m_bip_18[i][j] for j in range(18)] for i in range(18)],
-        strict_spd=False,
+
+    # Mandatory fail-closed zero-matrix mutation negative controls
+    zero_bip_rejected = False
+    try:
+        _certify_exact_extrema_and_harmonic_mean(
+            [[F0 for _ in range(18)] for _ in range(18)], v_bip_max, v_bip_min, 9 * eps, -9 * eps
+        )
+    except RuntimeError:
+        zero_bip_rejected = True
+    zero_dense_rejected = False
+    try:
+        _certify_exact_extrema_and_harmonic_mean(
+            [[F0 for _ in range(19)] for _ in range(19)], v_dense_max, v_dense_min, 18 * eps, -eps
+        )
+    except RuntimeError:
+        zero_dense_rejected = True
+    record_inner_witness(19 + 19 + 18 + 18)
+    check(
+        zero_bip_rejected and zero_dense_rejected,
+        "thm15_zero_matrix_mutation_negative_controls_fail_closed_for_bip18_and_dense19",
+        "structural_probe",
     )
-    hm_bip_18 = fdiv((9 * eps) * (9 * eps), 18 * eps)
 
     g_shift = (1, 1, 0, 0)
     neg_g_shift = (2, 2, 0, 0)
@@ -5566,9 +5657,9 @@ def run_module_9_harmonic_mean_and_boolean_tensor_fock():
         and sp_rank_exact == 11
         and nnz_sp == 14
         and psd_top_sp and psd_bot_sp
-        and psd_top_dense and psd_bot_dense and row0_sum_dense == 18 * eps and hm_dense_19 == Fraction(18, 19) * eps
-        and psd_top_bip and psd_bot_bip and hm_bip_18 == Fraction(9, 2) * eps,
-        "thm15_ldl_rank11_sparse_vs_dense_J_minus_I_and_bipartite_18x18_controls",
+        and lmax_dense_obs == 18 * eps and lmin_dense_obs == -eps and hm_dense_19 == Fraction(18, 19) * eps
+        and lmax_bip_obs == 9 * eps and lmin_bip_obs == -9 * eps and hm_bip_18 == Fraction(9, 2) * eps,
+        "thm15_ldl_and_eigenvector_attainment_sparse11_dense19_bipartite18_controls",
     )
 
     par0_strictly_contained_in_unif_supp = (
@@ -5987,7 +6078,7 @@ def run_module_9_harmonic_mean_and_boolean_tensor_fock():
     )
 
     records.append(
-        f"M9|COSET:{coset_hist}|TIGHT:79/2,237/4|SP11|BIP18|PAR0_BOOL:7/24|DIMS:1,11,16,{dim_33_r0},35,233|Y24N24:OK|PARITY:3/4,N18R151,BP252_256_16_16"
+        f"M9|COSET:{coset_hist}|TIGHT:79/2,237/4|SP11|DENSE:{lmax_dense_obs},{lmin_dense_obs},{hm_dense_19}|BIP18:{lmax_bip_obs},{lmin_bip_obs},{hm_bip_18}|PAR0_BOOL:7/24|DIMS:1,11,16,{dim_33_r0},35,233|Y24N24:OK|PARITY:3/4,N18R151,BP252_256_16_16"
     )
     return {
         "n2_q3_coset_blocks_S1_S2": {1: coset_hist[1], 2: coset_hist[2]},
@@ -5995,7 +6086,9 @@ def run_module_9_harmonic_mean_and_boolean_tensor_fock():
         "noisy_par0_tightening_harmonic_vs_coarse_vol": str(ratio_vol_vs_hm),
         "noisy_par0_tightening_harmonic_vs_support_and_opnorm": (str(ratio_supp_vs_hm), str(ratio_op_vs_hm)),
         "pauli_Y_asymmetric_trace_lifting_both_orderings_caught": True,
-        "sparse_coset_adj_rank11_and_bipartite_18x18_verified": True,
+        "dense19_observed_extrema_and_hm": (str(lmax_dense_obs), str(lmin_dense_obs), str(hm_dense_19)),
+        "bipartite18_observed_extrema_and_hm": (str(lmax_bip_obs), str(lmin_bip_obs), str(hm_bip_18)),
+        "sparse_coset_adj_rank11_and_zero_mutation_controls_verified": True,
         "boolean_par0_T1_tvd_n2_q3": str(tvd_par0_bool),
         "boolean_parity_T1_tvd_n2_q3": str(tvd_parity_n2_q3),
         "boolean_span_dims_q3_n2": (dim_23_r0, dim_23_r1, dim_23_r2),
@@ -7119,9 +7212,29 @@ def run_module_12_random_and_universal_perm_3fold():
         if rv != want_rv or rv <= Fraction(8, 5):
             adv10_ok = False
         adv10_map[pname] = str(rv)
+    # Explicit negative control: alternate maps (componentwise complement tau(u) = u ^ 3, identity c(u) = u) give E[Y_3^2] = 19 != 23/2
+    f_4role_10_alt = []
+    for x in range(1024):
+        s = x & 3
+        blks = ((x >> 2) & 3, (x >> 4) & 3, (x >> 6) & 3, (x >> 8) & 3)
+        u = blks[s]
+        x1 = blks[(s + 1) & 3]
+        x2 = blks[(s + 2) & 3]
+        v = blks[(s + 3) & 3]
+        tau_alt = u ^ 3
+        c_alt = u
+        ip_alt = (popcount(x1 & u) + popcount(x2 & tau_alt) + popcount(v & c_alt)) & 1
+        f_4role_10_alt.append(1 if ip_alt == 0 else -1)
+    w_4r10_alt = walsh_hadamard_int(tuple(f_4role_10_alt))
+    ey3_4r10_alt = Fraction(sum(int_pow(w, 4) for w in w_4r10_alt), int_pow(1024, 3))
+    record_inner_witness(1024)
     check(
-        ey3_4r10 == Fraction(23, 2) and mfh2_4r10 == Fraction(1, 16) and adv10_ok,
-        "thm10_4role_mm_n10_6_adversarial_perms_all_gt_8_5_up_to_4",
+        ey3_4r10 == Fraction(23, 2)
+        and ey3_4r10_alt == Fraction(19, 1)
+        and ey3_4r10_alt != ey3_4r10
+        and mfh2_4r10 == Fraction(1, 16)
+        and adv10_ok,
+        "thm10_4role_mm_n10_6_adversarial_perms_and_alt_map_ey3_19_neg_control",
         category="structural_probe",
     )
 
@@ -7284,8 +7397,8 @@ def main():
     print(f"ordinary_bpp_vs_bqp          : {PREPRINT_METADATA['ordinary_bpp_vs_bqp']}")
     print(f"uncond_bqp_in_dip            : {PREPRINT_METADATA['unconditional_bqp_in_dip']}")
     print(f"linear_prime_window          : {PREPRINT_METADATA['linear_prime_residual_window']}")
-    print(f"single_prime_adaptive_sep    : {PREPRINT_METADATA['single_small_prime_adaptive_bpp_separation']}")
-    print(f"three_fold_adaptive_sep      : {PREPRINT_METADATA['three_fold_large_field_adaptive_bpp_separation']}")
+    print(f"direct_2fold_fixed_prime     : {PREPRINT_METADATA['direct_2fold_forrelation_fixed_prime_adaptive_mle']}")
+    print(f"direct_3fold_large_field     : {PREPRINT_METADATA['direct_3fold_forrelation_large_field_adaptive_mle']}")
     print(f"algebrizing_qma_vs_qcma      : {PREPRINT_METADATA['algebrizing_qma_vs_qcma_status']}")
     print(f"m0_diag_counts               : ast={r0['ast_nodes_diag']}, bc_objs={r0['bc_code_objs_diag']}, bc_instrs={r0['bc_instrs_diag']}")
     print(f"m1_mobius_sumcheck           : {r1}")
