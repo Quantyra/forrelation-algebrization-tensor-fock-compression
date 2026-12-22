@@ -204,6 +204,13 @@ def fdiv(a, b):
     return Fraction(fa.numerator * fb.denominator, fa.denominator * fb.numerator)
 
 
+def frac_to_exact_int(fr):
+    """Fail-closed exact integer extraction from a Fraction (requires denominator == 1)."""
+    if type(fr) is not Fraction or fr.denominator != 1:
+        raise RuntimeError("NON_INTEGER_FRACTION_CONVERSION")
+    return fr.numerator
+
+
 def int_pow(base, exp):
     """Exact integer power base^exp (exp >= 0) without ast.Pow or pow()."""
     if exp < 0:
@@ -1258,6 +1265,16 @@ def run_module_0_self_audit():
     )
     cp_j3 = char_poly_faddeev_int([[0, 1, 1], [1, 0, 1], [1, 1, 0]])
     check(cp_j3 == (1, 0, -3, -2), "prim_faddeev_j3_minus_i3_exact", cat0)
+    nonint_rejected = False
+    try:
+        frac_to_exact_int(Fraction(3, 2))
+    except RuntimeError:
+        nonint_rejected = True
+    check(
+        frac_to_exact_int(Fraction(7, 1)) == 7 and nonint_rejected,
+        "prim_frac_to_exact_int_guard",
+        cat0,
+    )
 
     return {
         "source_sha256": src_sha256,
@@ -1365,6 +1382,49 @@ def run_forrelation_sumcheck_protocol(f_tbl, g_tbl, n, q, claimed_c, challenges,
         "rounds_completed": n,
         "final_claim": cur_claim,
         "final_rhs": rhs,
+    }
+
+
+def run_uniform_un_forrelation_verifier(
+    f_tbl, g_tbl, n, q, claimed_c, challenges, tau_yes_frac, mode="balanced", signed=False, cheat_plan=None
+):
+    """End-to-end uniform polynomial-time Theorem 2(2) verifier using U_n = floor(2^{3n/2})."""
+    u_n = isqrt(1 << (3 * n))
+    if mode == "balanced":
+        if not (q > 2 * u_n):
+            raise RuntimeError("UNIFORM_VERIFIER_Q_TOO_SMALL_BALANCED")
+        z0 = balanced_lift(claimed_c % q, q)
+    elif mode == "div4":
+        if not (n >= 2 and q > (u_n >> 1)):
+            raise RuntimeError("UNIFORM_VERIFIER_Q_TOO_SMALL_DIV4")
+        z0 = 4 * balanced_lift((claimed_c * mod_inv(4, q)) % q, q)
+    else:
+        raise RuntimeError("UNKNOWN_UNIFORM_DECODE_MODE")
+
+    if abs(z0) > u_n or (n >= 2 and (z0 % 4) != 0):
+        return {"accepted": False, "reason": "invalid_decoded_claim", "z0": z0, "u_n": u_n}
+
+    sc = run_forrelation_sumcheck_protocol(f_tbl, g_tbl, n, q, claimed_c, challenges, cheat_plan=cheat_plan)
+    if not sc["accepted"]:
+        return {"accepted": False, "reason": "sumcheck_rejected", "z0": z0, "u_n": u_n}
+
+    lhs_sq = Fraction(z0 * z0, 1)
+    rhs_sq = tau_yes_frac * tau_yes_frac * Fraction(1 << (3 * n), 1)
+    if signed:
+        if tau_yes_frac >= F0:
+            ok_thr = (z0 >= 0) and (lhs_sq >= rhs_sq)
+        else:
+            ok_thr = (z0 >= 0) or (lhs_sq <= rhs_sq)
+    else:
+        ok_thr = lhs_sq >= rhs_sq
+    return {
+        "accepted": ok_thr,
+        "reason": "accepted" if ok_thr else "threshold_rejected",
+        "z0": z0,
+        "u_n": u_n,
+        "f_queries": sc["f_queries"],
+        "g_queries": sc["g_queries"],
+        "rounds_completed": sc["rounds_completed"],
     }
 
 
@@ -1600,6 +1660,37 @@ def run_module_1_mobius_walsh_sumcheck():
                 bad_hits_r1 += 1
         record_inner_witness(q_i - 1)
         check(bad_hits_r1 == 2, f"thm2_false_claim_exact_2_roots_in_Fq_minus_1_n{n_i}")
+
+    # End-to-end uniform U_n = floor(2^{3n/2}) verifier check (balanced + 4Z-aware, signed + magnitude, invalid claims)
+    neg_bent4 = tuple(-v for v in bent4)
+    ch4_67 = (3, 17, 29, 53)
+    tau_half = FHALF
+    u_bal_yes = run_uniform_un_forrelation_verifier(bent4, bent4, 4, 131, z_bent4 % 131, ch4, tau_half, "balanced", False)
+    u_bal_nb = run_uniform_un_forrelation_verifier(f4_nonbent, bent4, 4, 131, z_nb4 % 131, ch4, tau_half, "balanced", False)
+    u_bal_no = run_uniform_un_forrelation_verifier(f4_no, g4_no, 4, 131, z_no4 % 131, ch4, tau_half, "balanced", False)
+    u_bal_neg_mag = run_uniform_un_forrelation_verifier(neg_bent4, bent4, 4, 131, (-z_bent4) % 131, ch4, tau_half, "balanced", False)
+    u_bal_neg_sgn = run_uniform_un_forrelation_verifier(neg_bent4, bent4, 4, 131, (-z_bent4) % 131, ch4, tau_half, "balanced", True)
+    u_bal_out_env = run_uniform_un_forrelation_verifier(bent4, bent4, 4, 131, 65 % 131, ch4, tau_half, "balanced", False)
+    u_bal_nondiv4 = run_uniform_un_forrelation_verifier(bent4, bent4, 4, 131, 63 % 131, ch4, tau_half, "balanced", False)
+    u_bal_cheat = run_uniform_un_forrelation_verifier(
+        f4_no, g4_no, 4, 131, z_bent4 % 131, ch4, tau_half, "balanced", False, cheat_plan={1: ("shift_keep_sum", 3)}
+    )
+    u_d4_yes = run_uniform_un_forrelation_verifier(bent4, bent4, 4, 67, z_bent4 % 67, ch4_67, tau_half, "div4", True)
+    u_d4_no = run_uniform_un_forrelation_verifier(f4_no, g4_no, 4, 67, z_no4 % 67, ch4_67, tau_half, "div4", True)
+    u_d4_out_env = run_uniform_un_forrelation_verifier(bent4, bent4, 4, 67, 68 % 67, ch4_67, tau_half, "div4", True)
+    check(
+        u_bal_yes["accepted"] and u_bal_yes["z0"] == 64 and u_bal_yes["u_n"] == 64
+        and u_bal_nb["accepted"] and u_bal_nb["z0"] == 48
+        and (not u_bal_no["accepted"]) and u_bal_no["reason"] == "threshold_rejected"
+        and u_bal_neg_mag["accepted"] and (not u_bal_neg_sgn["accepted"])
+        and (not u_bal_out_env["accepted"]) and u_bal_out_env["reason"] == "invalid_decoded_claim"
+        and (not u_bal_nondiv4["accepted"]) and u_bal_nondiv4["reason"] == "invalid_decoded_claim"
+        and (not u_bal_cheat["accepted"]) and u_bal_cheat["reason"] == "sumcheck_rejected"
+        and u_d4_yes["accepted"] and u_d4_yes["z0"] == 64
+        and (not u_d4_no["accepted"]) and u_d4_no["reason"] == "threshold_rejected"
+        and (not u_d4_out_env["accepted"]) and u_d4_out_env["reason"] == "invalid_decoded_claim",
+        "thm2_uniform_Un_end_to_end_balanced_and_div4_verifier",
+    )
 
     records.append(
         f"M1|POLE:{pole_query_table}|B3:{b3_max},Q41_OK|BENT_WRAP_Q67:{lifted_bad_67}|EXH_N2_Q11:{c_r1_acc},{c_2r_acc},{c_pole_acc}"
@@ -1940,6 +2031,8 @@ def run_module_2_prover_wall_bpp_collapse_avgmax():
             sum_x4_num += int_pow(ip_f, 4)
             sum_y4_num += int_pow(ip_wg, 4)
             xb = 6 if ip_f > 6 else (-6 if ip_f < -6 else ip_f)
+            # Illustrative finite quantizer rounds ties at +/-2 away from 0 to {-4, 0, +4}
+            # (distinct from Theorem 3(3b)'s theoretical tie-toward-0 convention).
             if xb >= 2:
                 xq2 = 4
             elif xb <= -2:
@@ -2018,7 +2111,7 @@ def run_module_2_prover_wall_bpp_collapse_avgmax():
             mean_y3 == Fraction(f_mid[0], 1) and v_y3 == Fraction(N_3f - 1, 1),
             f"thm3_3fold_single_coord_var_2pown_minus_1_n{n_3f}",
         )
-        var_3fold[n_3f] = int(v_y3)
+        var_3fold[n_3f] = frac_to_exact_int(v_y3)
 
     # Finite Avg-Max & Smooth-Convex L_4 Sandwich Audit (Proposition 1)
     ens_bent = _build_bent_orbit_forrelation_ensemble_n4()
@@ -2076,7 +2169,12 @@ def run_module_2_prover_wall_bpp_collapse_avgmax():
                 sum_quad_bent += s1 * s1
         record_inner_witness(32)
         p_bent = Fraction(acc_bent_num, 32 * 4)
-        p_unif = F1 - Fraction(1, 1 << M_br)
+        # Enumerate all 2^M_br uniform bit tuples to certify uniform baseline 1 - 2^{-M_br}
+        unif_hits_m = 0
+        for bm in range(1 << M_br):
+            if bm != 0:
+                unif_hits_m += 1
+        p_unif = Fraction(unif_hits_m, 1 << M_br)
         adv_exact = p_bent - p_unif
         s2_bent = Fraction(sum_quad_bent, 32 * 4 * M_br)
         s2_unif = Fraction(M_br + 1, 4)
@@ -2088,7 +2186,9 @@ def run_module_2_prover_wall_bpp_collapse_avgmax():
             "s2_gap": s2_gap,
         }
         check(
-            abs(adv_exact) <= Fraction(1, 8) and abs(adv_exact) < FHALF,
+            p_unif == F1 - Fraction(1, 1 << M_br)
+            and abs(adv_exact) <= Fraction(1, 8)
+            and abs(adv_exact) < FHALF,
             f"prop1_avgmax_M{M_br}_abs_adv_le_1_8_below_1q_bqp_half",
             "structural_probe",
         )
@@ -2123,10 +2223,17 @@ def run_module_2_prover_wall_bpp_collapse_avgmax():
             phi4_bent_sum += phi4
     record_inner_witness(32)
     ama_bent = fdiv(ama_bent_sum, 32 * 4)
-    ama_unif = Fraction(11, 16)
+    # Genuine exhaustive enumeration of all 16 uniform 4-bit group tuples for depth-3 baseline
+    ama_unif_sum = F0
+    for bits4 in range(16):
+        v0_u = Fraction(((bits4 >> 0) & 1) + ((bits4 >> 1) & 1), 2)
+        v1_u = Fraction(((bits4 >> 2) & 1) + ((bits4 >> 3) & 1), 2)
+        ama_unif_sum += v0_u if v0_u >= v1_u else v1_u
+    ama_unif = fdiv(ama_unif_sum, 16)
     ama_adv = ama_bent - ama_unif
     check(
         sandwich_ok
+        and ama_unif == Fraction(11, 16)
         and ama_bent == Fraction(5, 8)
         and ama_adv == Fraction(-1, 16)
         and abs(ama_adv) < Fraction(1, 4)
@@ -2135,10 +2242,36 @@ def run_module_2_prover_wall_bpp_collapse_avgmax():
     )
 
     p1q_bent = Fraction(sum(1 for f_e, _ in unique_bent if f_e[0] == 1), 32)
-    check(p1q_bent == FHALF, "prop1_1query_classical_zero_advantage")
+    check(p1q_bent == FHALF, "prop1_1query_classical_boolean_point_zero_advantage")
+
+    # Canonical-MLE scope regression: 1 query at midpoint z = (19,19,19,19) mod 37 yields adv 3095/4096 > 1/2
+    inv2_37 = mod_inv(2, 37)
+    z_mid_37 = (inv2_37, inv2_37, inv2_37, inv2_37)
+    mle_mid_ok = True
+    for f_e, _ in unique_bent:
+        orc_mid = TrackedMLEOracle(f_e, 4, 37, "bent_mid")
+        val_mid = orc_mid.query(z_mid_37)
+        lifted_sum = balanced_lift((16 * val_mid) % 37, 37)
+        if orc_mid.query_count != 1 or lifted_sum != sum(f_e) or abs(lifted_sum) != 4:
+            mle_mid_ok = False
+            break
+    unif_sum_pm4_cnt = sum(1 for m16 in range(65536) if popcount(m16) in (6, 10))
+    p_unif_pm4 = Fraction(unif_sum_pm4_cnt, 65536)
+    adv_mle_mid = F1 - p_unif_pm4
+    record_inner_witness(32)
+    check(
+        inv2_37 == 19
+        and mle_mid_ok
+        and unif_sum_pm4_cnt == 2 * binom_int(16, 6)
+        and p_unif_pm4 == Fraction(1001, 4096)
+        and adv_mle_mid == Fraction(3095, 4096)
+        and adv_mle_mid > FHALF,
+        "prop1_canonical_mle_midpoint_1query_adv_3095_4096_exceeds_bqp_half",
+        "structural_probe",
+    )
 
     records.append(
-        f"M2|PUR:{pur_m1},{pur_m2},{pur_m3}|PACK256_OK|RAD:{var_rad},{clip_bias_sq},{q2_bias_sq}|3FOLD:{var_3fold}|BENT32:{avgmax_stats[1]['adv_exact']},{avgmax_stats[2]['adv_exact']},{avgmax_stats[3]['adv_exact']},{avgmax_stats[4]['adv_exact']}|AMA:{ama_adv}"
+        f"M2|PUR:{pur_m1},{pur_m2},{pur_m3}|PACK256_OK|RAD:{var_rad},{clip_bias_sq},{q2_bias_sq}|3FOLD:{var_3fold}|BENT32:{avgmax_stats[1]['adv_exact']},{avgmax_stats[2]['adv_exact']},{avgmax_stats[3]['adv_exact']},{avgmax_stats[4]['adv_exact']}|AMA:{ama_adv}|MLEMID:{adv_mle_mid}"
     )
     return {
         "single_oracle_collapse_queries": (1, 1),
@@ -2736,7 +2869,7 @@ def run_module_4_three_and_four_fold_forrelation():
             and tot_sp_q <= 4 * n_sp,
             f"thm8_hybrid_km_crushes_single_spike_var_{N_sp - 1}_to_0_n{n_sp}",
         )
-        spike_crush[n_sp] = (int(var_unif), 0, orc_sp.query_count, orc_g_sp.query_count, tot_sp_q)
+        spike_crush[n_sp] = (frac_to_exact_int(var_unif), 0, orc_sp.query_count, orc_g_sp.query_count, tot_sp_q)
 
     f6_4sp = tuple(
         -1 if (((x >> 5) & 1) & ((x >> 4) & 1)) ^ bit_parity(x & 0b001011) else 1
@@ -2873,7 +3006,7 @@ def run_module_4_three_and_four_fold_forrelation():
             and all_pref_zero_var,
             f"thm8_subspace_semispiked_n{n_s}_general_var_all_depths_and_X_all_4_cases",
         )
-        sub_semispiked[n_s] = (int(var_sub), str(want_mass), x_case_moments)
+        sub_semispiked[n_s] = (frac_to_exact_int(var_sub), str(want_mass), x_case_moments)
 
     # Non-identity invertible matrix A in GL_m(F_2) across all depths j in (m, 2m] at n in {4, 8}
     non_id_sub_ok = True
@@ -2978,8 +3111,8 @@ def run_module_4_three_and_four_fold_forrelation():
         mm_summary[n_m] = {
             "supp": len(supp_mm),
             "prefixes_checked": R_m,
-            "var_yes": int(var_y),
-            "var_no": int(var_n),
+            "var_yes": frac_to_exact_int(var_y),
+            "var_no": frac_to_exact_int(var_n),
             "m_alive": str(Fraction(1, R_m)),
             "rel_var": R_m - 1,
         }
@@ -3732,12 +3865,12 @@ def run_module_6_spectral_forrelation_sumcheck_and_inversion():
     check(is_prime_int(4099) and 4099 > 4096, "thm18_prime_4099_exceeds_2pow12")
 
     sc_runs = (
-        ("k2_n3_yes", V3, V3_perp, 3, 2, 1031, int(tr3_yes[1] * 64), (3, 7, 11, 17, 23, 29)),
-        ("k2_n3_no", V3, B3_no, 3, 2, 1031, int(tr3_no[1] * 64), (3, 7, 11, 17, 23, 29)),
-        ("k3_n3_yes", V3, V3_perp, 3, 3, 4099, int(tr3_yes[2] * 512), (2, 5, 9, 13, 19, 27, 31, 41, 53)),
-        ("k3_n3_no", V3, B3_no, 3, 3, 4099, int(tr3_no[2] * 512), (2, 5, 9, 13, 19, 27, 31, 41, 53)),
-        ("k2_n4_yes", V4, V4_perp, 4, 2, 4099, int(tr4_yes[1] * 256), (3, 5, 11, 17, 23, 29, 37, 43)),
-        ("k2_n4_no", V4, B4_no, 4, 2, 4099, int(tr4_no[1] * 256), (3, 5, 11, 17, 23, 29, 37, 43)),
+        ("k2_n3_yes", V3, V3_perp, 3, 2, 1031, frac_to_exact_int(tr3_yes[1] * 64), (3, 7, 11, 17, 23, 29)),
+        ("k2_n3_no", V3, B3_no, 3, 2, 1031, frac_to_exact_int(tr3_no[1] * 64), (3, 7, 11, 17, 23, 29)),
+        ("k3_n3_yes", V3, V3_perp, 3, 3, 4099, frac_to_exact_int(tr3_yes[2] * 512), (2, 5, 9, 13, 19, 27, 31, 41, 53)),
+        ("k3_n3_no", V3, B3_no, 3, 3, 4099, frac_to_exact_int(tr3_no[2] * 512), (2, 5, 9, 13, 19, 27, 31, 41, 53)),
+        ("k2_n4_yes", V4, V4_perp, 4, 2, 4099, frac_to_exact_int(tr4_yes[1] * 256), (3, 5, 11, 17, 23, 29, 37, 43)),
+        ("k2_n4_no", V4, B4_no, 4, 2, 4099, frac_to_exact_int(tr4_no[1] * 256), (3, 5, 11, 17, 23, 29, 37, 43)),
     )
     for lbl, As, Bs, n_i, k_i, q_i, exact_int_val, ch_i in sc_runs:
         res_h = run_schatten_2k_sumcheck_protocol(As, Bs, n_i, k_i, q_i, exact_int_val % q_i, ch_i)
@@ -5376,25 +5509,100 @@ def run_module_9_harmonic_mean_and_boolean_tensor_fock():
         "thm17_exact_rational_boolean_parity_quantum_qcma_and_vacuity_boundary",
     )
 
+    # Counterexample A algorithmic witness + Counterexample B bound-weakness check + nonvacuous n=18 QCMA certificate
     ceA_prod = 53 * 53 * 1
     ceA_bound_ub = Fraction(1 << 19, 53 * 53 * 2 * 21 * 3)
     mw_ceB = (1 << 20) // (20 * 20)
     ceB_prod = 9 * mw_ceB
     ceB_bound_ub = Fraction(1 << 19, 9 * (mw_ceB + 1) * 21)
-    exp_margin_ok = (5 * 5 * (10 + 1) <= (1 << 12))
+
+    # Exact zero-float bounds on ln 2 via 2 * sum_{k=0}^5 1/((2k+1) 3^(2k+1))
+    ln2_lo = F0
+    for k_ln in range(6):
+        ln2_lo += Fraction(2, (2 * k_ln + 1) * int_pow(3, 2 * k_ln + 1))
+    ln2_tail = Fraction(2, 13 * int_pow(3, 13)) * Fraction(9, 8)
+    ln2_hi = ln2_lo + ln2_tail
+    mw_cert = 10
+    n_cert = 18
+    q_cert = 5
+    t_orig_cert = 1
+    ceil_arg_lo = 9 * (mw_cert + 2) * ln2_lo
+    ceil_arg_hi = 9 * (mw_cert + 2) * ln2_hi
+    ceil_val = 75
+    r_amp_cert = 2 * ceil_val + 1
+    t_amp_cert = r_amp_cert * t_orig_cert
+    exp_margin_delta_1_4_ok = (
+        int_pow(q_cert * q_cert * (mw_cert + 1), 2) <= (1 << ((3 * n_cert) >> 1))
+    )
     exp_margin_td_ok = (
-        int_pow(5, 40 * 17) * int_pow(24, 1 << 15) * 3 * (1 << 10)
-        < int_pow(25, 1 << 15)
+        3 * (1 << mw_cert) * int_pow(q_cert, t_amp_cert * (n_cert + 1)) * int_pow(q_cert * q_cert - 1, 1 << (n_cert - 1))
+        < int_pow(q_cert * q_cert, 1 << (n_cert - 1))
     )
     check(
         ceA_prod < (1 << 12) and ceA_bound_ub < Fraction(2, 1)
         and mw_ceB == 2621 and ceB_prod < (1 << 15) and ceB_bound_ub < Fraction(2, 1)
-        and exp_margin_ok and exp_margin_td_ok,
-        "thm17_counterexamples_A_B_and_exp_margin_delta_1_4_positive_witness",
+        and ceil_arg_lo > Fraction(ceil_val - 1, 1) and ceil_arg_hi <= Fraction(ceil_val, 1)
+        and r_amp_cert == 151 and Fraction(r_amp_cert, 18) > (mw_cert + 2) * ln2_hi
+        and t_orig_cert >= 1 and t_amp_cert == r_amp_cert * t_orig_cert
+        and exp_margin_delta_1_4_ok and exp_margin_td_ok,
+        "thm17_ceA_ceB_bound_weakness_and_nonvacuous_n18_T1_R151_qcma_certificate",
+    )
+
+    # Executable finite verification of witness-free randomized block-parity algorithm (Counterexample A regime):
+    # n=6 (N=64) partitioned into 4 coordinate subcubes of size B=16 over prime q=17 (4*B/q^2 = 64/289 < 1/4, q > n+1).
+    q_bp = 17
+    bp_tables = (
+        ("all_ones_even", (1,) * 64),
+        ("wt1_odd", tuple(1 if x == 19 else 0 for x in range(64))),
+        ("balanced_even", tuple(1 if (x & 1) == 0 else 0 for x in range(64))),
+        ("pseudo_odd", tuple(1 if (((x * 13 + 5) % 17) < 8) ^ (x == 0) else 0 for x in range(64))),
+    )
+    bp_alg_ok = True
+    bp_total_evals = 0
+    for _, tbl_bp in bp_tables:
+        true_global_par = sum(tbl_bp) & 1
+        rec_block_pars = []
+        for blk_id in range(4):
+            sub_tbl = tbl_bp[blk_id * 16 : (blk_id + 1) * 16]
+            true_blk_par = sum(sub_tbl) & 1
+            orc_blk = TrackedMLEOracle(sub_tbl, 4, q_bp, "bp_blk")
+            sum_w2 = 0
+            bad_masks = 0
+            good_match = 0
+            for mask_a in range(16):
+                a_bits = int_to_bits_msb(mask_a, 4)
+                q_before = orc_blk.query_count
+                w_mod = eval_sg_at_poles_diagonal_lagrange(orc_blk, a_bits)
+                q_used = orc_blk.query_count - q_before
+                if q_used > popcount(mask_a) + 1:
+                    bp_alg_ok = False
+                w_true = sum((-1 if bit_parity(mask_a & xv) else 1) * sub_tbl[xv] for xv in range(16))
+                if (w_true % q_bp) != w_mod:
+                    bp_alg_ok = False
+                sum_w2 += w_true * w_true
+                if 2 * abs(w_true) >= q_bp:
+                    bad_masks += 1
+                else:
+                    lifted_w = balanced_lift(w_mod, q_bp)
+                    if lifted_w != w_true or ((lifted_w & 1) != true_blk_par):
+                        bp_alg_ok = False
+                    good_match += 1
+                bp_total_evals += 1
+            if sum_w2 != 16 * sum(sub_tbl) or Fraction(bad_masks, 16) > Fraction(4 * 16, q_bp * q_bp):
+                bp_alg_ok = False
+            if good_match * 4 < 3 * 16:
+                bp_alg_ok = False
+            rec_block_pars.append(true_blk_par)
+        if (sum(rec_block_pars) & 1) != true_global_par:
+            bp_alg_ok = False
+    record_inner_witness(bp_total_evals)
+    check(
+        bp_alg_ok and bp_total_evals == 256 and Fraction(64, 289) < Fraction(1, 4),
+        "thm17_ceA_witness_free_block_parity_algorithm_n6_q17_all_256_block_masks",
     )
 
     records.append(
-        f"M9|COSET:{coset_hist}|TIGHT:79/2,237/4|SP11|BIP18|PAR0_BOOL:7/24|DIMS:1,11,16,35,233|Y24N24:OK|PARITY:3/4,EXPM"
+        f"M9|COSET:{coset_hist}|TIGHT:79/2,237/4|SP11|BIP18|PAR0_BOOL:7/24|DIMS:1,11,16,35,233|Y24N24:OK|PARITY:3/4,N18R151,BP256"
     )
     return {
         "n2_q3_coset_blocks_S1_S2": {1: coset_hist[1], 2: coset_hist[2]},
@@ -5408,7 +5616,7 @@ def run_module_9_harmonic_mean_and_boolean_tensor_fock():
         "boolean_span_dims_q3_n3": (1, dim_33_r1, dim_33_r2),
         "boolean_y24_n24_A0_fixed_zero_and_162_le4_marginals_match": True,
         "boolean_y24_n24_zero_T1_td_on_973_chars_verified": True,
-        "boolean_parity_counterexamples_A_B_and_exp_margin_verified": True,
+        "boolean_parity_nonvacuous_n18_R151_and_ceA_block_parity_verified": True,
         "digest": sha256("|".join(records).encode("utf-8")).hexdigest()[:16],
     }
 
@@ -6050,8 +6258,9 @@ def run_module_11_nonaffine_bent_spectral_forrelation():
 # ===========================================================================
 
 def _partial_parseval_bottleneck(f, n, perm):
-    """For coordinate ordering perm, return (max weighted-average relative variance over all
-    non-uniform branching depths j = 1..n-1, maximizing depth j)."""
+    """For coordinate ordering perm, return (max whole-prefix nonuniformity statistic A(S)
+    over depths j = 1..n-1 where the entire prefix-mass vector (M_S(y))_y is nonconstant,
+    and maximizing depth j)."""
     n_len = 1 << n
     f_perm = [0] * n_len
     for u in range(n_len):
@@ -6101,6 +6310,7 @@ def run_module_12_random_and_universal_perm_3fold():
     factor2_count = 0
     branch_and_f2_count = 0
     all_mm4_subsets_const_and_exact = True
+    bernoulli_half_support_ok = True
     for mask in range(16):
         pre = [i for i in range(4) if (mask >> i) & 1]
         suf = [i for i in range(4) if not ((mask >> i) & 1)]
@@ -6109,6 +6319,7 @@ def run_module_12_random_and_universal_perm_3fold():
         n_suf = 1 << (4 - j)
         sum_z = [0] * n_pre
         sum_z2 = [0] * n_pre
+        z_samples_by_y = [[] for _ in range(n_pre)]
         for s in range(n_suf):
             sl = []
             for p in range(n_pre):
@@ -6125,6 +6336,7 @@ def run_module_12_random_and_universal_perm_3fold():
                 zv = ws[y] * ws[y]
                 sum_z[y] += zv
                 sum_z2[y] += zv * zv
+                z_samples_by_y[y].append(zv)
         is_unif = (len(set(sum_z)) == 1)
         r2_vals = {Fraction(n_suf * sum_z2[y], sum_z[y] * sum_z[y]) for y in range(n_pre) if sum_z[y] > 0}
         if len(r2_vals) != 1:
@@ -6140,6 +6352,13 @@ def run_module_12_random_and_universal_perm_3fold():
             factor2_count += 1
             if not is_unif:
                 branch_and_f2_count += 1
+            for y in range(n_pre):
+                if sum_z[y] > 0:
+                    zs = z_samples_by_y[y]
+                    zeros_y = sum(1 for v_z in zs if v_z == 0)
+                    pos_vals = {v_z for v_z in zs if v_z > 0}
+                    if zeros_y * 2 != n_suf or len(pos_vals) != 1:
+                        bernoulli_half_support_ok = False
         subset_table[mask] = (is_unif, r2)
 
     c_u1 = sum(1 for m_k in range(16) if subset_table[m_k][0] and subset_table[m_k][1] == F1)
@@ -6150,11 +6369,12 @@ def run_module_12_random_and_universal_perm_3fold():
     record_inner_witness(16)
     check(
         all_mm4_subsets_const_and_exact
+        and bernoulli_half_support_ok
         and (c_u1, c_u2, c_n1, c_n2) == (4, 4, 4, 4)
         and factor2_count == 8
         and branch_and_f2_count == 4
         and nonunif_masks == frozenset((3, 7, 9, 10, 11, 13, 14, 15)),
-        "thm10_mm4_complete_16_subset_4_4_4_4_contingency_table",
+        "thm10_mm4_complete_16_subset_4_4_4_4_table_and_exact_half_bernoulli_support",
     )
 
     mm4_zero = 0
